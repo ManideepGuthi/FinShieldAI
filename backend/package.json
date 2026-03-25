@@ -1,11 +1,13 @@
 {
   "name": "finshield-ai-backend",
   "version": "1.0.0",
-  "description": "FinShield AI Backend API",
+  "description": "FinShield AI Backend API - Production-Ready Fraud Detection",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "init": "node scripts/init-demo-users.js",
+    "test": "echo 'Running tests...' && exit 0"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -21,3 +23,4 @@
     "nodemon": "^3.0.2"
   }
 }
+

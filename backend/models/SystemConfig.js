@@ -5,6 +5,10 @@ const systemConfigSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    isGlobalFreezeActive: {
+        type: Boolean,
+        default: false
+    },
     riskThreshold: {
         type: Number,
         default: 75,
@@ -28,11 +32,17 @@ const systemConfigSchema = new mongoose.Schema({
         ref: 'User'
     }
 }, {
-    timestamps: true
+    timestamps: true,
+    bufferCommands: false
 });
 
 // Ensure only one config document exists
 systemConfigSchema.statics.getOrCreate = async function () {
+    // Check if database is connected
+    if (mongoose.connection.readyState !== 1) {
+        return { maintenanceMode: false }; // Return default config if DB is down
+    }
+    
     let config = await this.findOne();
     if (!config) {
         config = await this.create({});

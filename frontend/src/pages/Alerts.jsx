@@ -23,6 +23,16 @@ import {
 } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { useSocket } from '../context/SocketContext'
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell
+} from 'recharts'
 
 // Helper function to normalize alert data from both API and demo formats
 const normalizeAlert = (alert) => {
@@ -539,8 +549,61 @@ const Alerts = () => {
                   </div>
                 </div>
 
+                {/* AI Risk Analysis Chart */}
+                {selectedAlert.featureRisk && (
+                  <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-xl border border-gray-100 dark:border-gray-700">
+                    <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
+                        <Activity className="w-4 h-4 text-indigo-500" />
+                        AI Risk Factor Breakdown
+                    </h3>
+                    <div className="h-[200px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart 
+                                data={Object.entries(selectedAlert.featureRisk).map(([name, value]) => ({ 
+                                    name: name.charAt(0).toUpperCase() + name.slice(1), 
+                                    value 
+                                }))}
+                                layout="vertical"
+                                margin={{ left: -20, right: 20 }}
+                            >
+                                <XAxis type="number" domain={[0, 100]} hide />
+                                <YAxis 
+                                    dataKey="name" 
+                                    type="category" 
+                                    width={80} 
+                                    axisLine={false} 
+                                    tickLine={false} 
+                                    tick={{ fontSize: 10, fill: '#64748b' }}
+                                />
+                                <Tooltip 
+                                    cursor={{ fill: 'transparent' }}
+                                    content={({ active, payload }) => {
+                                        if (active && payload && payload.length) {
+                                            return (
+                                                <div className="bg-white dark:bg-gray-800 p-2 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm text-xs font-bold">
+                                                    {payload[0].value}% Risk Impact
+                                                </div>
+                                            )
+                                        }
+                                        return null
+                                    }}
+                                />
+                                <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={12}>
+                                    {Object.entries(selectedAlert.featureRisk).map((entry, index) => (
+                                        <Cell 
+                                            key={`cell-${index}`} 
+                                            fill={entry[1] > 70 ? '#f43f5e' : entry[1] > 40 ? '#f59e0b' : '#6366f1'} 
+                                        />
+                                    ))}
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+
                 {/* User Verification Section */}
-                {user?.role === 'user' && selectedAlert.userId === user._id && !userResponse && selectedAlert.status === 'pending' && (
+                {user?.role === 'user' && selectedAlert.userId._id === user._id && !userResponse && selectedAlert.status === 'pending' && (
                   <div className="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-xl border border-yellow-200 dark:border-yellow-800">
                     <div className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400 mb-2">
                       <AlertTriangle className="w-5 h-5" />
@@ -581,7 +644,7 @@ const Alerts = () => {
                 )}
 
                 {/* User Verification Actions */}
-                {user?.role === 'user' && selectedAlert.userId === user._id && !userResponse && selectedAlert.status === 'pending' && (
+                {user?.role === 'user' && selectedAlert.userId._id === user._id && !userResponse && selectedAlert.status === 'pending' && (
                   <div className="flex gap-3">
                     <button
                       onClick={() => {

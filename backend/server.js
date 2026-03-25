@@ -34,9 +34,29 @@ app.set('io', io);
 // MongoDB Connection
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/finshield';
 
-mongoose.connect(MONGODB_URI)
-  .then(() => console.log('MongoDB Connected'))
-  .catch(err => console.log(err));
+// Disable buffering so we fail fast if DB is down
+mongoose.set('bufferCommands', false);
+console.log('🚀 DB Connection: Fail-fast mode active (bufferCommands: false)');
+
+mongoose.connect(MONGODB_URI, {
+  serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of 30s
+  socketTimeoutMS: 45000,
+})
+  .then(() => console.log('✅ MongoDB Connected'))
+  .catch(err => {
+    console.error('❌ MongoDB Connection Error:', err.message);
+    if (err.message.includes('ECONNREFUSED')) {
+      console.warn('⚠️  TIP: The MongoDB service is stopped. Please start it with: net start MongoDB');
+    }
+  });
+
+mongoose.connection.on('error', err => {
+  console.error('🔴 Mongoose runtime error:', err);
+});
+
+mongoose.connection.on('disconnected', () => {
+  console.log('🔌 MongoDB Disconnected');
+});
 
 // Routes
 app.use(maintenance); // Check maintenance status for all routes

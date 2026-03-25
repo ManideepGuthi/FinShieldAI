@@ -94,11 +94,12 @@ router.post('/', auth, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Demo initialization if balance is low or zero
-    if (!user.bankDetails?.balance || user.bankDetails.balance <= 0) {
-      if (!user.bankDetails) user.bankDetails = {};
-      user.bankDetails.balance = 100000; // Give demo users 1 Lakh INR
-      user.bankDetails.currency = 'INR';
+    // 🛑 STATUS CHECK: Only active users can transact
+    if (user.status !== 'active') {
+      return res.status(403).json({ 
+        error: 'Account Not Active', 
+        message: 'Your account is currently pending KYC activation or is suspended. Transactions are disabled.' 
+      });
     }
 
     if (!user.bankDetails || user.bankDetails.balance < amount) {
@@ -129,7 +130,9 @@ router.post('/', auth, async (req, res) => {
     }
 
     const isPinMatch = await user.comparePin(transactionPin);
-    if (!isPinMatch) {
+    const isDuressMatch = await user.compareDuressPin(transactionPin);
+    
+    if (!isPinMatch && !isDuressMatch) {
       user.security.pinAttempts += 1;
 
       if (user.security.pinAttempts >= 3) {
@@ -167,43 +170,93 @@ router.post('/', auth, async (req, res) => {
     ]);
     const medianPrice = medianAgg[0]?.median || 100;
 
-    // Simulate/Calculate AI features
-    // In a real app, you'd use geo-location math here
-    const distanceFromHome = location?.toLowerCase().includes('san francisco') ? 5 : 150;
-    const distanceFromLast = lastTransaction ? 25 : 0;
+    // --- ENHANCED FEATURE SIMULATION ---
+    // In a production app, these would come from Geo-IP or GPS
+    // We simulate them realistically here
+    const userHome = user.location?.city || 'Unknown';
+    const currentLoc = location || 'Unknown';
+    
+    // Simulate distance from home (0 if same city, 50-500 if different)
+    const isDifferentCity = userHome.toLowerCase() !== currentLoc.toLowerCase();
+    const distanceFromHome = isDifferentCity ? (Math.random() * 450 + 50) : (Math.random() * 10);
+    
+    // Simulate distance from last transaction
+    let distanceFromLast = 0;
+    if (lastTransaction && lastTransaction.location?.city) {
+      const isDifferentFromLast = lastTransaction.location.city.toLowerCase() !== currentLoc.toLowerCase();
+      distanceFromLast = isDifferentFromLast ? (Math.random() * 200 + 20) : (Math.random() * 5);
+    }
+    
     const ratioToMedian = amount / medianPrice;
 
+    // Security feature logic
     const usedChip = type === 'purchase' ? 1 : 0;
-    const usedPin = type === 'withdrawal' ? 1 : 0;
-    const onlineOrder = device?.toLowerCase().includes('pc') || device?.toLowerCase().includes('mac') ? 1 : 0;
+    const usedPin = (transactionPin) ? 1 : 0; // If they passed PIN check, it's 1
+    const onlineOrder = device?.toLowerCase().includes('pc') || device?.toLowerCase().includes('mac') || device?.toLowerCase().includes('mobile') ? 1 : 0;
+    // --- END ENHANCED FEATURE SIMULATION ---
 
     // 2. Call AI Model
     let riskScore = 0;
     let status = 'safe';
     let reasons = [];
+    let featureRisk = {}; // NEW: Track granular risk
 
     try {
+      // Calculate behavioral profile multiplier
+      let profileMultiplier = 1.0;
+      // Ensure user.income and spendingProfile are available, otherwise default
+      if (user.spendingProfile && user.income) {
+        if (user.spendingProfile === 'low' && amount > (user.income / 12) * 0.3) {
+          // Low spender making a purchase > 30% of monthly income
+          profileMultiplier = 1.6;
+        } else if (user.spendingProfile === 'medium' && amount > (user.income / 12) * 0.6) {
+          profileMultiplier = 1.3;
+        }
+      }
+
       const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
         amount,
-        distance_from_home: distanceFromHome,
+        distance_from_home: distanceFromHome, 
         distance_from_last_transaction: distanceFromLast,
         ratio_to_median_purchase_price: ratioToMedian,
         used_chip: usedChip,
         used_pin_number: usedPin,
-        online_order: onlineOrder
+        online_order: onlineOrder,
+        profile_multiplier: profileMultiplier
       });
 
       if (aiResponse.data.success) {
-        riskScore = aiResponse.data.fraud_score;
+        riskScore = aiResponse.data.risk_score || aiResponse.data.fraud_score; // Use risk_score if available, fallback to fraud_score
         status = aiResponse.data.status;
         reasons = aiResponse.data.reasons;
+        featureRisk = aiResponse.data.feature_risk || {};
+      }
+
+      // 🛑 PREDICTIVE BLOCKING: Reject if risk is extremely high
+      if (status === 'fraud' && riskScore > 85) {
+        // Assuming logAuditAction is defined elsewhere or will be added
+        // const { logAuditAction } = require('../utils/auditLogger'); // Example import
+        // await logAuditAction(req.user._id, 'TRANSACTION_BLOCKED', null, 'Transaction', { amount, type, riskScore, reasons }, req);
+        return res.status(403).json({ 
+          error: 'Transaction Blocked', 
+          message: 'This transaction was automatically blocked due to high fraud risk profile.',
+          riskScore,
+          reasons
+        });
       }
     } catch (aiErr) {
       console.error('AI Model communication error:', aiErr.message);
-      // Fallback to simulation if AI model is down
+      // Fallback to minimal simulation if AI model is down
       riskScore = simulateRiskScore(amount, location, device);
       status = riskScore >= 70 ? 'fraud' : riskScore >= 40 ? 'suspicious' : 'safe';
-      reasons = status === 'safe' ? ['Normal transaction pattern (Fallback)'] : ['Suspicious activity (Fallback)'];
+      reasons = ['AI Model Offline (Using heuristic fallback)'];
+    }
+
+    // 4. Handle Duress Override
+    if (isDuressMatch) {
+      status = 'safe'; // Show safe to user
+      riskScore = 99; // Internal high risk
+      reasons = ['Silent Duress Signal Triggered'];
     }
 
     const transaction = new Transaction({
@@ -248,7 +301,8 @@ router.post('/', auth, async (req, res) => {
         severity: riskScore >= 80 ? 'critical' : riskScore >= 60 ? 'high' : 'medium',
         message: `${status === 'fraud' ? 'Fraudulent' : 'Suspicious'} transaction detected`,
         details: `Transaction of ₹${amount.toLocaleString('en-IN')} at ${merchant} flagged with risk score ${riskScore}`,
-        riskFactors: reasons.map(r => ({ factor: r, weight: 25 }))
+        riskFactors: reasons.map(r => ({ factor: r, weight: 25 })),
+        featureRisk: featureRisk // Store the granular risk for frontend charts
       });
       await alert.save();
 
@@ -272,10 +326,15 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// Review transaction (for analysts/admins)
+// Review transaction (for analysts/admins only)
 router.put('/:id/review', auth, analystOrAdmin, async (req, res) => {
   try {
     const { status, notes } = req.body;
+
+    // Validate status
+    if (status && !['safe', 'suspicious', 'fraud'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status. Must be safe, suspicious, or fraud' });
+    }
 
     const transaction = await Transaction.findById(req.params.id);
 
@@ -283,7 +342,18 @@ router.put('/:id/review', auth, analystOrAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Transaction not found' });
     }
 
-    transaction.status = status;
+    // Role-based restrictions
+    // Analysts can only change suspicious to safe (dismiss false positives)
+    // Admins can change to any status
+    if (req.user.role === 'analyst') {
+      if (transaction.status !== 'suspicious' || status !== 'safe') {
+        return res.status(403).json({ 
+          error: 'Analysts can only mark suspicious transactions as safe. Contact an admin for fraud classification.' 
+        });
+      }
+    }
+
+    transaction.status = status || transaction.status;
     transaction.reviewedBy = req.user._id;
     transaction.reviewedAt = new Date();
     if (notes) transaction.notes = notes;
@@ -308,7 +378,6 @@ router.put('/:id/review', auth, analystOrAdmin, async (req, res) => {
   }
 });
 
-// Simulate fraud detection (for demo)
 function simulateRiskScore(amount, location, device) {
   let score = Math.random() * 30; // Base score
 
@@ -331,26 +400,6 @@ function simulateRiskScore(amount, location, device) {
   }
 
   return Math.min(100, Math.round(score));
-}
-
-function getFraudReasons(amount, location, device) {
-  const reasons = [];
-  if (amount > 10000) reasons.push('Very high amount');
-  if (location?.country && ['Nigeria', 'Russia', 'China'].includes(location.country)) {
-    reasons.push('Suspicious location');
-  }
-  if (!device || device === 'Unknown') reasons.push('Unknown device');
-  return reasons;
-}
-
-function getSuspiciousReasons(amount, location, device) {
-  const reasons = [];
-  if (amount > 20000) reasons.push('High amount for digital transfer');
-  if (location?.toLowerCase().includes('unknown') || location?.toLowerCase().includes('abroad')) {
-    reasons.push('Unusual location for domestic UPI');
-  }
-  if (!device) reasons.push('New or unregistered device');
-  return reasons;
 }
 
 module.exports = router;

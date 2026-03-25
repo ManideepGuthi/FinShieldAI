@@ -49,6 +49,8 @@ const BankDetails = () => {
   })
   const [activeTab, setActiveTab] = useState('personal') // personal, bank, kyc, limits
   const [message, setMessage] = useState({ type: '', text: '' })
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   useEffect(() => {
     fetchBankDetails()
@@ -80,10 +82,12 @@ const BankDetails = () => {
       await axios.put('/api/auth/bank-details', {
         bankDetails,
         kycDetails,
-        accountLimits
+        accountLimits,
+        currentPassword
       })
       setMessage({ type: 'success', text: 'Bank details saved successfully!' })
       setEditing(false)
+      setCurrentPassword('')
       setTimeout(() => setMessage({ type: '', text: '' }), 3000)
     } catch (error) {
       setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to save bank details' })
@@ -402,6 +406,39 @@ const BankDetails = () => {
               </p>
             )}
           </div>
+
+          {/* Password Confirmation */}
+          {editing && (
+            <div className="mt-6 p-4 bg-primary-50 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-800/20 rounded-xl space-y-4 animate-in slide-in-from-top-2 duration-300">
+              <div className="flex items-center gap-2 mb-2">
+                <Shield className="w-4 h-4 text-primary" />
+                <h3 className="text-sm font-bold text-primary uppercase">Security Authorization</h3>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Please enter your account password to authorize changes to your financial and regulatory details.
+              </p>
+              <div className="relative max-w-md">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Enter account password"
+                  className="input pr-10 border-primary/30 focus:border-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-primary transition-colors"
+                >
+                  {showPassword ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.88 9.88L4.62 4.62" /><path d="M7.73 7.73c-2.15 1.5-3.09 4.27-3.09 4.27s3 7 8 7c.92 0 1.76-.14 2.5-.4" /><path d="M11.25 11.25l.04.04" /><path d="M13.73 13.73c-.4.36-.91.56-1.48.56-1.1 0-2-.9-2-2 0-.57.2-1.08.56-1.48" /><path d="M15.5 15.5c3.48-1.9 4.5-4.5 4.5-4.5s-3-7-8-7c-1.55 0-2.8.43-3.83 1.11" /><path d="M14.52 14.52A2.99 2.99 0 0 1 12 15c-1.66 0-3-1.34-3-3 0-.83.34-1.58.88-2.12" /><path d="M2 2l20 20" /></svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -18,8 +18,15 @@ const auditLogSchema = new mongoose.Schema({
             'PIN_RESET',
             'PASSWORD_RESET',
             'SYSTEM_SETTINGS_UPDATED',
+            'SYSTEM_CONFIG_UPDATED',
             'ALERT_RESOLVED',
-            'ALERT_DISMISSED'
+            'ALERT_DISMISSED',
+            'KYC_VERIFIED',
+            'KYC_REJECTED',
+            'KYC_REVOKED',
+            'KYC_RE_SUBMISSION_ALLOWED',
+            'USER_LOCKED',
+            'USER_UNLOCKED'
         ]
     },
     targetId: {

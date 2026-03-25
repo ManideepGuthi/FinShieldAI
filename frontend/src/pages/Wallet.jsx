@@ -219,21 +219,27 @@ const Wallet = () => {
           <div className="space-y-3">
             {recentTransactions.map((transaction) => (
               <div
-                key={transaction.id}
+                key={transaction._id || transaction.id}
                 className={`flex items-center justify-between p-4 rounded-lg ${getTransactionColor(transaction.type)}`}
               >
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">{getTransactionIcon(transaction.type)}</span>
                   <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{transaction.description}</p>
-                    <p className="text-xs text-gray-600 dark:text-gray-400">{transaction.date}</p>
+                    <p className="font-medium text-gray-900 dark:text-white">
+                      {transaction.description || transaction.merchant?.name || transaction.type || 'Transaction'}
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-gray-400">
+                      {transaction.date
+                        ? transaction.date
+                        : new Date(transaction.timestamp || transaction.createdAt).toLocaleDateString('en-IN')}
+                    </p>
                   </div>
                 </div>
-                <p className={`text-lg font-bold ${transaction.type === 'income' ? 'text-green-600 dark:text-green-400' :
-                  transaction.type === 'expense' ? 'text-red-600 dark:text-red-400' :
+                <p className={`text-lg font-bold ${transaction.type === 'income' || transaction.type === 'deposit' ? 'text-green-600 dark:text-green-400' :
+                  transaction.type === 'expense' || transaction.type === 'purchase' || transaction.type === 'bill' ? 'text-red-600 dark:text-red-400' :
                     'text-blue-600 dark:text-blue-400'
                   }`}>
-                  {transaction.type === 'income' ? '+' : '-'}₹{transaction.amount.toLocaleString('en-IN')}
+                  {transaction.type === 'income' || transaction.type === 'deposit' ? '+' : '-'}₹{transaction.amount.toLocaleString('en-IN')}
                 </p>
               </div>
             ))}

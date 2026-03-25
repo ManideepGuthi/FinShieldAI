@@ -28,6 +28,9 @@ const Users = () => {
   const [showAddModal, setShowAddModal] = useState(false)
   const [showResetPinModal, setShowResetPinModal] = useState(null) // holds userId
   const [showTempPasswordModal, setShowTempPasswordModal] = useState(null) // holds userId
+  const [showBlockModal, setShowBlockModal] = useState(null) // holds userId
+  const [blockDuration, setBlockDuration] = useState(24)
+  const [blockReason, setBlockReason] = useState('')
   const [tempPasswordValue, setTempPasswordValue] = useState('')
 
   const [formData, setFormData] = useState({
@@ -40,7 +43,9 @@ const Users = () => {
   const [editData, setEditData] = useState({
     name: '',
     role: '',
-    status: ''
+    status: '',
+    income: 0,
+    spendingProfile: 'medium'
   })
 
   const [actionLoading, setActionLoading] = useState(false)
@@ -128,6 +133,37 @@ const Users = () => {
       fetchUsers()
     } catch (error) {
       setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to set password' })
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleBlockUser = async (userId) => {
+    setActionLoading(true)
+    try {
+      await axios.post(`/api/users/${userId}/block`, { 
+        durationHours: blockDuration, 
+        reason: blockReason 
+      })
+      setMessage({ type: 'success', text: `User blocked for ${blockDuration} hours` })
+      setShowBlockModal(null)
+      setBlockReason('')
+      fetchUsers()
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to block user' })
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleUnblockUser = async (userId) => {
+    setActionLoading(true)
+    try {
+      await axios.post(`/api/users/${userId}/unblock`)
+      setMessage({ type: 'success', text: 'User unblocked successfully' })
+      fetchUsers()
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to unblock user' })
     } finally {
       setActionLoading(false)
     }
@@ -249,6 +285,7 @@ const Users = () => {
                 <tr className="bg-slate-50/50 dark:bg-slate-900/20">
                   <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Identity</th>
                   <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Access Level</th>
+                  <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Financial Profile</th>
                   <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Security State</th>
                   <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500">Infrastructure</th>
                   <th className="px-6 py-4 text-[11px] font-bold uppercase tracking-widest text-slate-500 text-right">Administrative Actions</th>
@@ -277,9 +314,29 @@ const Users = () => {
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full ${user.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                        <span className="text-xs font-medium text-slate-700 dark:text-slate-300 capitalize">{user.status}</span>
+                      <div className="text-[11px] space-y-0.5">
+                        <p className="font-bold text-slate-800 dark:text-slate-200">₹{(user.income / 100000).toFixed(1)}L / yr</p>
+                        <p className="text-slate-500 capitalize">{user.spendingProfile} Spender</p>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="text-[11px] space-y-0.5">
+                        <p className="font-bold text-slate-800 dark:text-slate-200">₹{(user.income / 100000).toFixed(1)}L / yr</p>
+                        <p className="text-slate-500 capitalize">{user.spendingProfile} Spender</p>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-2 h-2 rounded-full ${user.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300 capitalize">{user.status}</span>
+                        </div>
+                        {user.security?.lockUntil && new Date(user.security.lockUntil) > new Date() && (
+                          <div className="flex items-center gap-1.5 text-[10px] text-rose-600 font-bold uppercase tracking-tight">
+                            <Lock className="w-3 h-3" />
+                            <span>Locked until {new Date(user.security.lockUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4">
@@ -292,7 +349,13 @@ const Users = () => {
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => {
                           setSelectedUser(user)
-                          setEditData({ name: user.name, role: user.role, status: user.status })
+                          setEditData({ 
+                            name: user.name, 
+                            role: user.role, 
+                            status: user.status,
+                            income: user.income,
+                            spendingProfile: user.spendingProfile
+                          })
                         }} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600" title="Edit Access">
                           <Edit className="w-4 h-4" />
                         </button>
@@ -302,6 +365,15 @@ const Users = () => {
                         <button onClick={() => setShowTempPasswordModal(user._id)} className="p-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-900/20 text-indigo-600" title="Set Temp Password">
                           <Lock className="w-4 h-4" />
                         </button>
+                        {user.security?.lockUntil && new Date(user.security.lockUntil) > new Date() ? (
+                          <button onClick={() => handleUnblockUser(user._id)} className="p-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-900/20 text-emerald-600" title="Unblock User">
+                            <ShieldCheck className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button onClick={() => setShowBlockModal(user._id)} className="p-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 text-rose-600" title="Block User">
+                            <Ban className="w-4 h-4" />
+                          </button>
+                        )}
                         <button onClick={() => handleDeleteUser(user._id)} className="p-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 text-rose-600" title="Revoke Permanent Access">
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -457,6 +529,21 @@ const Users = () => {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label uppercase text-[10px] font-bold text-slate-400 mb-1.5">Annual Income (INR)</label>
+                    <input type="number" className="input h-11" value={editData.income} onChange={e => setEditData({ ...editData, income: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="label uppercase text-[10px] font-bold text-slate-400 mb-1.5">Spending Profile</label>
+                    <select className="input h-11" value={editData.spendingProfile} onChange={e => setEditData({ ...editData, spendingProfile: e.target.value })}>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex gap-3">
                   <button type="button" onClick={() => setSelectedUser(null)} className="flex-1 btn-premium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold py-3">Discard</button>
                   <button type="submit" disabled={actionLoading} className="flex-1 btn-premium bg-primary hover:bg-primary-dark text-white font-bold py-3 shadow-lg shadow-primary/20">
@@ -464,6 +551,59 @@ const Users = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Block User Modal */}
+        {showBlockModal && (
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+            <div className="card-premium w-full max-w-md bg-white dark:bg-slate-900 p-8 shadow-2xl">
+              <div className="flex items-center justify-between mb-8">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">Restrict Access</h2>
+                  <p className="text-xs text-slate-500">Temporarily block this user node</p>
+                </div>
+                <button onClick={() => setShowBlockModal(null)}><X className="w-5 h-5 text-slate-400" /></button>
+              </div>
+
+              <div className="space-y-5">
+                <div>
+                  <label className="label uppercase text-[10px] font-bold text-slate-400 mb-1.5">Block Duration (Hours)</label>
+                  <select 
+                    className="input h-11" 
+                    value={blockDuration} 
+                    onChange={e => setBlockDuration(parseInt(e.target.value))}
+                  >
+                    <option value={1}>1 Hour</option>
+                    <option value={12}>12 Hours</option>
+                    <option value={24}>24 Hours</option>
+                    <option value={48}>48 Hours</option>
+                    <option value={168}>7 Days</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label uppercase text-[10px] font-bold text-slate-400 mb-1.5">Reason for Restriction</label>
+                  <textarea 
+                    required 
+                    placeholder="Describe the suspicious activity..." 
+                    className="input min-h-[100px] py-3" 
+                    value={blockReason} 
+                    onChange={e => setBlockReason(e.target.value)} 
+                  />
+                </div>
+
+                <div className="pt-4 flex gap-3">
+                  <button onClick={() => setShowBlockModal(null)} className="flex-1 btn-premium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold py-3">Cancel</button>
+                  <button 
+                    onClick={() => handleBlockUser(showBlockModal)} 
+                    disabled={actionLoading || !blockReason} 
+                    className="flex-1 btn-premium bg-rose-600 hover:bg-rose-700 text-white font-bold py-3"
+                  >
+                    {actionLoading ? <RefreshCw className="animate-spin w-4 h-4 mx-auto" /> : 'Confirm Block'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}

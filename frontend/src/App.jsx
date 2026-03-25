@@ -14,6 +14,7 @@ import Balance from './pages/Balance'
 import AdminLogs from './pages/AdminLogs'
 import AdminSettings from './pages/AdminSettings'
 import KYCManagement from './pages/KYCManagement'
+import AnalystDashboard from './pages/AnalystDashboard'
 
 import { SocketProvider } from './context/SocketContext'
 
@@ -38,6 +39,7 @@ function App() {
               <Route path="/admin/logs" element={<AdminLogs />} />
               <Route path="/admin/settings" element={<AdminSettings />} />
               <Route path="/admin/kyc" element={<KYCManagement />} />
+              <Route path="/analyst/dashboard" element={<AnalystDashboard />} />
             </Routes>
           </Router>
         </SocketProvider>

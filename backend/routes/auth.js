@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { auth, JWT_SECRET } = require('../middleware/auth');
@@ -24,11 +25,21 @@ const generateToken = (userId) => {
 
 // Register (always creates user role - admin only creates other roles)
 router.post('/register', async (req, res) => {
+  // Check if database is connected
+  console.log(`[AUTH] Request. DB state: ${mongoose.connection.readyState}`);
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ 
+      error: 'Service Unavailable', 
+      message: 'Database connection is not established. Please try again later.' 
+    });
+  }
+
   try {
     const {
       name, email, password,
       phone, address, city, country, dob, gender,
-      panNumber, aadharNumber
+      panNumber, aadharNumber, idPhoto,
+      income, spendingProfile, initialBalance
     } = req.body;
 
     // Validation
@@ -54,12 +65,15 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Email already registered' });
     }
 
-    // Create user with provided details and demo bank info
     const user = new User({
       name,
       email,
       password,
       role: 'user',
+      status: 'pending_activation',
+      income: income || 0,
+      spendingProfile: spendingProfile || 'medium',
+      initialBalance: initialBalance || 0,
       profile: {
         phone,
         address,
@@ -71,23 +85,12 @@ router.post('/register', async (req, res) => {
       kycDetails: {
         panNumber: panNumber ? panNumber.toUpperCase() : undefined,
         aadharNumber,
-        idVerificationStatus: 'verified', // Auto-verify for demo
-        kycVerificationDate: new Date()
+        idPhoto,
+        idVerificationStatus: 'pending',
+        kycVerificationDate: null
       },
-      bankDetails: {
-        accountHolderName: name,
-        accountNumber: Math.floor(1000000000 + Math.random() * 9000000000).toString(),
-        balance: 100000, // Demo starting balance
-        currency: 'INR',
-        accountType: 'savings',
-        bankName: 'FinShield Demo Bank',
-        isVerified: true
-      },
-      accountLimits: {
-        dailyWithdrawalLimit: 50000,
-        dailyTransferLimit: 100000,
-        monthlyLimit: 500000
-      }
+      // bankDetails is NOT initialized yet
+      duressPin: '9999', 
     });
 
     await user.save();
@@ -107,6 +110,14 @@ router.post('/register', async (req, res) => {
 
 // Login
 router.post('/login', async (req, res) => {
+  // Check if database is connected
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ 
+      error: 'Service Unavailable', 
+      message: 'Database connection is not established. Please try again later.' 
+    });
+  }
+
   try {
     const { email, password } = req.body;
 
@@ -215,6 +226,9 @@ router.put('/password', auth, async (req, res) => {
 // Get current balance
 router.get('/balance', auth, async (req, res) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database offline' });
+    }
     const user = await User.findById(req.user._id);
     res.json({ balance: user.bankDetails.balance || 0 });
   } catch (error) {
@@ -226,6 +240,9 @@ router.get('/balance', auth, async (req, res) => {
 // Get bank details
 router.get('/bank-details', auth, async (req, res) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database offline' });
+    }
     const user = await User.findById(req.user._id).select('bankDetails kycDetails accountLimits');
 
     res.json({
@@ -239,12 +256,21 @@ router.get('/bank-details', auth, async (req, res) => {
   }
 });
 
-// Update bank details
+// Update bank details (Requires password verification)
 router.put('/bank-details', auth, async (req, res) => {
   try {
-    const { bankDetails, kycDetails, accountLimits } = req.body;
+    const { bankDetails, kycDetails, accountLimits, currentPassword } = req.body;
+    const user = req.user;
 
-    const user = await User.findById(req.user._id);
+    // Verify password before allowing update
+    if (!currentPassword) {
+      return res.status(400).json({ error: 'Current password is required to save changes' });
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Invalid password. Bank details were not updated.' });
+    }
 
     if (bankDetails) {
       user.bankDetails = { ...user.bankDetails, ...bankDetails };

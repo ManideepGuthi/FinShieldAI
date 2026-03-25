@@ -1,14 +1,14 @@
 const express = require('express');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
-const { auth, adminOnly } = require('../middleware/auth');
+const { auth, adminOnly, analystOrAdmin } = require('../middleware/auth');
 const { logAuditAction } = require('../middleware/auditLogger');
 const bcrypt = require('bcryptjs');
 
 const router = express.Router();
 
-// Get all users (admin only)
-router.get('/', auth, adminOnly, async (req, res) => {
+// Get all users (analyst or admin)
+router.get('/', auth, analystOrAdmin, async (req, res) => {
   try {
     const { page = 1, limit = 10, role, status, search } = req.query;
 
@@ -49,8 +49,8 @@ router.get('/', auth, adminOnly, async (req, res) => {
   }
 });
 
-// Get single user
-router.get('/:id', auth, async (req, res) => {
+// Get single user (analyst or admin)
+router.get('/:id', auth, analystOrAdmin, async (req, res) => {
   try {
     const user = await User.findById(req.params.id).select('-password');
 
@@ -131,7 +131,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 // Update user
 router.put('/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { name, email, role, status } = req.body;
+    const { name, email, role, status, income, spendingProfile } = req.body;
 
     const user = await User.findById(req.params.id);
 
@@ -149,8 +149,12 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     }
     if (role) user.role = role;
     if (status) user.status = status;
+    if (income !== undefined) user.income = income;
+    if (spendingProfile) user.spendingProfile = spendingProfile;
 
     await user.save();
+
+    await logAuditAction(req.user._id, 'USER_UPDATED', user._id, 'User', { name, email, role, status }, req);
 
     res.json({ user: user.toJSON() });
   } catch (error) {
@@ -268,6 +272,119 @@ router.put('/:id/reset-password', auth, adminOnly, async (req, res) => {
     res.json({ message: 'Password has been set to the temporary value provided.' });
   } catch (error) {
     console.error('Reset password error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Block user (Analyst or Admin)
+router.post('/:id/block', auth, analystOrAdmin, async (req, res) => {
+  try {
+    const { durationHours = 24, reason } = req.body;
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Only Admin can block other Admins or Analysts
+    if (user.role !== 'user' && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Only administrators can block staff accounts' });
+    }
+
+    user.security.lockUntil = new Date(Date.now() + durationHours * 60 * 60 * 1000);
+    user.security.lockReason = reason || 'Suspicious activity detected by Analyst';
+    
+    await user.save();
+
+    await logAuditAction(req.user._id, 'USER_LOCKED', user._id, 'User', { 
+      durationHours, 
+      reason: user.security.lockReason 
+    }, req);
+
+    res.json({ 
+      message: `User blocked for ${durationHours} hours`,
+      lockUntil: user.security.lockUntil
+    });
+  } catch (error) {
+    console.error('Block user error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Unblock user (Analyst or Admin)
+router.post('/:id/unblock', auth, analystOrAdmin, async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Only Admin can unblock other Admins or Analysts
+    if (user.role !== 'user' && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Only administrators can unblock staff accounts' });
+    }
+
+    user.security.lockUntil = null;
+    user.security.lockReason = null;
+    
+    await user.save();
+
+    await logAuditAction(req.user._id, 'USER_UNLOCKED', user._id, 'User', {}, req);
+
+    res.json({ message: 'User unblocked successfully' });
+  } catch (error) {
+    console.error('Unblock user error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Get Security Health Score (for current user)
+router.get('/me/security-score', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    
+    let score = 20; // Base score for having an account
+    const factors = [];
+
+    // 1. KYC Status
+    if (user.kycDetails?.idVerificationStatus === 'verified') {
+      score += 30;
+      factors.push({ name: 'Identity Verified', impact: 30, status: 'complete' });
+    } else {
+      factors.push({ name: 'Identity Verification', impact: 30, status: 'pending' });
+    }
+
+    // 2. Transaction PIN
+    if (user.pinSet) {
+      score += 25;
+      factors.push({ name: 'Secure PIN Set', impact: 25, status: 'complete' });
+    } else {
+      factors.push({ name: 'Set Secure PIN', impact: 25, status: 'missing' });
+    }
+
+    // 3. Duress PIN
+    if (user.duressPin) {
+      score += 15;
+      factors.push({ name: 'Silent Alarm Configured', impact: 15, status: 'complete' });
+    } else {
+      factors.push({ name: 'Configure Silent Alarm', impact: 15, status: 'missing' });
+    }
+
+    // 4. Photo KYC
+    if (user.kycDetails?.idPhoto) {
+      score += 10;
+      factors.push({ name: 'Photo ID Captured', impact: 10, status: 'complete' });
+    } else {
+      factors.push({ name: 'Capture On-Spot Photo', impact: 10, status: 'missing' });
+    }
+
+    res.json({ 
+      score: Math.min(100, score),
+      factors 
+    });
+  } catch (error) {
+    console.error('Security score error:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });

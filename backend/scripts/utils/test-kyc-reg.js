@@ -24,11 +24,12 @@ const testRegistration = async () => {
         console.log('KYC Status:', response.data.user.kycDetails.idVerificationStatus);
         console.log('Bank Balance:', response.data.user.bankDetails.balance);
 
-        if (response.data.user.kycDetails.panNumber === 'ABCDE1234F' &&
+        if (response.data.user.kycDetails.idVerificationStatus === 'pending' &&
             response.data.user.profile.phone === '9876543210') {
-            console.log('Verification: DATA PERSISTENCE PASS ✅');
+            console.log('Verification: PENDING KYC STATUS PASS ✅');
         } else {
-            console.log('Verification: DATA PERSISTENCE FAIL ❌');
+            console.log('Verification: PENDING KYC STATUS FAIL ❌');
+            console.log('Expected: pending, Actual:', response.data.user.kycDetails.idVerificationStatus);
         }
 
     } catch (error) {

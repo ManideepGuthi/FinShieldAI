@@ -1,27 +1,41 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'finshield-secret-key-change-in-production';
+const JWT_SECRET = process.env.JWT_SECRET || 'finshield-dev-secret-key-change-in-production';
+
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('⚠️ WARNING: JWT_SECRET is not defined in environment. Using development fallback.');
+}
 
 const auth = async (req, res, next) => {
   try {
     const authHeader = req.header('Authorization');
-    
+
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'No token provided' });
     }
 
     const token = authHeader.replace('Bearer ', '');
     const decoded = jwt.verify(token, JWT_SECRET);
-    
+
     const user = await User.findById(decoded.userId);
-    
+
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
     }
 
     if (user.status !== 'active') {
       return res.status(401).json({ error: 'Account is not active' });
+    }
+
+    // Check if account is temporarily locked
+    if (user.security?.lockUntil && user.security.lockUntil > new Date()) {
+      const remainingTime = Math.ceil((user.security.lockUntil - new Date()) / (60 * 1000)); // minutes
+      return res.status(403).json({
+        error: 'Account temporarily locked',
+        message: `Your account has been locked for security reasons: ${user.security.lockReason || 'No reason provided'}. Try again in ${remainingTime} minutes.`,
+        lockUntil: user.security.lockUntil
+      });
     }
 
     req.user = user;
@@ -54,9 +68,15 @@ const analystOrAdmin = async (req, res, next) => {
   next();
 };
 
+// Middleware to check if user is admin or data security
+const adminOrDataSecurityOnly = async (req, res, next) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'dataSecurity') {
+    return res.status(403).json({ error: 'Access denied. Admin or Data Security person only.' });
+  }
+  next();
+};
+
 // Middleware to check if user can create users with specific roles
-// - Admin can create: 'analyst' and 'user' roles (NOT 'admin')
-// - Regular user can create: 'user' role only
 const canCreateUser = async (req, res, next) => {
   try {
     const { role } = req.body;
@@ -68,9 +88,9 @@ const canCreateUser = async (req, res, next) => {
       return res.status(403).json({ error: 'Cannot create admin role. Contact existing admin.' });
     }
 
-    // Admin can create 'analyst' and 'user' roles
+    // Admin can create 'analyst', 'dataSecurity' and 'user' roles
     if (userRole === 'admin') {
-      if (requestedRole === 'analyst' || requestedRole === 'user') {
+      if (['analyst', 'dataSecurity', 'user'].includes(requestedRole)) {
         return next();
       }
       return res.status(403).json({ error: 'Invalid role specified.' });
@@ -99,4 +119,4 @@ const canCreateUser = async (req, res, next) => {
   }
 };
 
-module.exports = { auth, adminOnly, analystOrAdmin, canCreateUser, JWT_SECRET };
+module.exports = { auth, adminOnly, analystOrAdmin, adminOrDataSecurityOnly, canCreateUser, JWT_SECRET };

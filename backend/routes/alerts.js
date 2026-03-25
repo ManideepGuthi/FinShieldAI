@@ -81,30 +81,46 @@ router.put('/:id', auth, async (req, res) => {
   try {
     const { status, assignedTo, resolution } = req.body;
 
+    // Validate status
+    if (status && !['pending', 'investigating', 'resolved', 'dismissed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+
     const alert = await Alert.findById(req.params.id);
 
     if (!alert) {
       return res.status(404).json({ error: 'Alert not found' });
     }
 
-    // Check permissions: Only Analyst/Admin OR the User themselves (if it's their alert)
+    // Permission checks
     const isOwner = alert.userId.toString() === req.user._id.toString();
-    const isPrivileged = req.user.role === 'analyst' || req.user.role === 'admin';
+    const isAnalyst = req.user.role === 'analyst';
+    const isAdmin = req.user.role === 'admin';
+    const isPrivileged = isAnalyst || isAdmin;
 
+    // Regular users can only view and acknowledge their own alerts
     if (!isPrivileged && !isOwner) {
       return res.status(403).json({ error: 'Access denied' });
     }
 
-    // Regular users can only update status if it's currently pending
-    // and they can only set it to 'resolved' (confirmed) or keep 'pending' if it was already
-    // but typically they respond with 'resolved' or 'investigating' (reported fraud)
-    if (!isPrivileged && alert.status !== 'pending') {
-      return res.status(400).json({ error: 'Cannot update non-pending alert' });
+    // Role-based action restrictions
+    if (!isPrivileged) {
+      // Users can only acknowledge (dismiss) their own pending alerts
+      if (status !== 'dismissed' || alert.status !== 'pending') {
+        return res.status(403).json({ error: 'Users can only dismiss their own pending alerts' });
+      }
+    }
+
+    // Analysts can investigate and mark as safe/false positive
+    if (isAnalyst && !isAdmin) {
+      if (status === 'resolved' && resolution?.action !== 'false_positive' && resolution?.action !== 'safe') {
+        return res.status(403).json({ error: 'Analysts can only mark alerts as safe/false positive. Fraud classification requires admin approval.' });
+      }
     }
 
     if (status) alert.status = status;
 
-    // Only privileged users can assign
+    // Only admins/analysts can assign
     if (assignedTo && isPrivileged) {
       alert.assignedTo = assignedTo;
     }
@@ -116,7 +132,7 @@ router.put('/:id', auth, async (req, res) => {
         alert.resolution = resolution;
       }
 
-      const action = status === 'resolved' ? 'ALERT_RESOLVED' : 'ALERT_DISMISS'
+      const action = status === 'resolved' ? 'ALERT_RESOLVED' : 'ALERT_DISMISSED'
       await logAuditAction(req.user._id, action, alert._id, 'Alert', { resolution }, req);
     }
 

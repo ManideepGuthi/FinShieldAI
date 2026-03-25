@@ -247,7 +247,7 @@ const Transactions = () => {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className={`p-2 rounded-lg ${transaction.type === 'transfer' ? 'bg-blue-100 dark:bg-blue-900' : transaction.type === 'withdrawal' ? 'bg-orange-100 dark:bg-orange-900' : 'bg-green-100 dark:bg-green-900'}`}>
-                            <DollarSign className={`w-4 h-4 ${transaction.type === 'transfer' ? 'text-blue-600' : transaction.type === 'withdrawal' ? 'text-orange-600' : 'text-green-600'} dark:text-blue-400 dark:orange-400 dark:text-green-400`} />
+                            <DollarSign className={`w-4 h-4 ${transaction.type === 'transfer' ? 'text-blue-600' : transaction.type === 'withdrawal' ? 'text-orange-600' : 'text-green-600'} dark:text-blue-400 dark:text-orange-400 dark:text-green-400`} />
                           </div>
                           <div>
                             <p className="font-medium text-gray-900 dark:text-white">{transaction.id}</p>

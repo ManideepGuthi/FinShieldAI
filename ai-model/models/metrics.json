@@ -1,0 +1,23 @@
+{
+  "trained_at": "2026-03-09T19:58:18.536006",
+  "isolation_forest": {
+    "auc": 0.797480174291939,
+    "n_estimators": 150,
+    "contamination": 0.15
+  },
+  "random_forest": {
+    "accuracy": 0.9226666666666666,
+    "precision": 0.957983193277311,
+    "recall": 0.5066666666666667,
+    "f1": 0.6627906976744186,
+    "auc": 0.8193202614379085,
+    "n_estimators": 200,
+    "max_depth": 15
+  },
+  "ensemble": {
+    "auc_combined": 0.8105842265795207
+  },
+  "training_samples": 12000,
+  "test_samples": 3000,
+  "fraud_rate": 0.15
+}

@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
-const User = require('./models/User');
-const Transaction = require('./models/Transaction');
+const User = require('../../models/User');
+const Transaction = require('../../models/Transaction');
 require('dotenv').config();
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/finshield';

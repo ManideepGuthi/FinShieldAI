@@ -137,6 +137,7 @@ export const AuthProvider = ({ children }) => {
     logout,
     updateProfile,
     setTransactionPin,
+    fetchUser,
     isAuthenticated: !!user,
     isAdmin: user?.role === 'admin',
     isAnalyst: user?.role === 'analyst' || user?.role === 'admin'

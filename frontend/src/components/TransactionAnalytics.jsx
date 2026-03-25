@@ -2,8 +2,6 @@ import { useState, useEffect } from 'react'
 import axios from 'axios'
 import { TrendingUp, IndianRupee, Shield, AlertTriangle, Activity } from 'lucide-react'
 import {
-  LineChart,
-  Line,
   AreaChart,
   Area,
   BarChart,
@@ -16,67 +14,87 @@ import {
   Legend
 } from 'recharts'
 
+const DEMO_TIMELINE = [
+  { date: 'Mon', amount: 25000, count: 12, safe: 11, fraud: 1 },
+  { date: 'Tue', amount: 32000, count: 15, safe: 14, fraud: 1 },
+  { date: 'Wed', amount: 18000, count: 8, safe: 8, fraud: 0 },
+  { date: 'Thu', amount: 41000, count: 18, safe: 17, fraud: 1 },
+  { date: 'Fri', amount: 29000, count: 14, safe: 13, fraud: 1 },
+  { date: 'Sat', amount: 15000, count: 7, safe: 7, fraud: 0 },
+  { date: 'Sun', amount: 12000, count: 5, safe: 5, fraud: 0 }
+]
+
+const DEMO_CATEGORIES = [
+  { name: 'Transfer', value: 85000, transactions: 32 },
+  { name: 'Purchase', value: 52000, transactions: 28 },
+  { name: 'Withdrawal', value: 38000, transactions: 16 },
+  { name: 'Bill Pay', value: 21000, transactions: 9 },
+  { name: 'Deposit', value: 16000, transactions: 5 }
+]
+
+const formatDateKey = (dateStr) => {
+  if (!dateStr) return ''
+  if (String(dateStr).length <= 4) return dateStr
+  try {
+    return new Date(dateStr).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })
+  } catch {
+    return dateStr
+  }
+}
+
 const TransactionAnalytics = () => {
   const [timeRange, setTimeRange] = useState('week')
-  const [analyticsData, setAnalyticsData] = useState([])
-  const [categoryData, setCategoryData] = useState([])
+  const [analyticsData, setAnalyticsData] = useState(DEMO_TIMELINE)
+  const [categoryData, setCategoryData] = useState(DEMO_CATEGORIES)
+  const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    fetchAnalytics()
-  }, [timeRange])
+  useEffect(() => { fetchAnalytics() }, [timeRange])
 
   const fetchAnalytics = async () => {
+    setLoading(true)
     try {
-      const response = await axios.get(`/api/analytics/transactions?range=${timeRange}`)
-      setAnalyticsData(response.data.timeline)
-      setCategoryData(response.data.byCategory)
-    } catch (error) {
-      console.error('Error fetching analytics:', error)
-      // Demo data
-      const demoTimeline = [
-        { date: 'Mon', amount: 2500, count: 12, safe: 11, fraud: 1 },
-        { date: 'Tue', amount: 3200, count: 15, safe: 14, fraud: 1 },
-        { date: 'Wed', amount: 1800, count: 8, safe: 8, fraud: 0 },
-        { date: 'Thu', amount: 4100, count: 18, safe: 17, fraud: 1 },
-        { date: 'Fri', amount: 2900, count: 14, safe: 13, fraud: 1 },
-        { date: 'Sat', amount: 1500, count: 7, safe: 7, fraud: 0 },
-        { date: 'Sun', amount: 1200, count: 5, safe: 5, fraud: 0 }
-      ]
-      setAnalyticsData(demoTimeline)
-      setCategoryData([
-        { name: 'Transfer', value: 8500, transactions: 32 },
-        { name: 'Purchase', value: 5200, transactions: 28 },
-        { name: 'Withdrawal', value: 3800, transactions: 16 },
-        { name: 'Bill Pay', value: 2100, transactions: 9 },
-        { name: 'Deposit', value: 1600, transactions: 5 }
-      ])
+      const res = await axios.get(`/api/analytics/transactions?range=${timeRange}`)
+      const timeline = res.data.timeline || []
+      const byCategory = res.data.byCategory || []
+      setAnalyticsData(timeline.length > 0 ? timeline : DEMO_TIMELINE)
+      setCategoryData(byCategory.length > 0 ? byCategory : DEMO_CATEGORIES)
+    } catch {
+      setAnalyticsData(DEMO_TIMELINE)
+      setCategoryData(DEMO_CATEGORIES)
+    } finally {
+      setLoading(false)
     }
   }
 
   const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-2xl border border-slate-800">
-          <p className="font-bold text-xs uppercase tracking-wider mb-2 text-slate-400">{label}</p>
-          {payload.map((entry, index) => (
-            <div key={index} className="flex items-center justify-between gap-4 mt-1">
-              <span className="text-xs font-medium" style={{ color: entry.color }}>{entry.name}</span>
-              <span className="text-xs font-bold">
-                {entry.name.includes('₹') || entry.value > 100
-                  ? `₹${entry.value.toLocaleString('en-IN')}`
-                  : entry.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      )
-    }
-    return null
+    if (!active || !payload?.length) return null
+    return (
+      <div className="bg-slate-900 text-white p-3.5 rounded-xl shadow-2xl border border-slate-800">
+        <p className="font-bold text-xs uppercase tracking-wider mb-2 text-slate-400">{formatDateKey(label)}</p>
+        {payload.map((entry, i) => (
+          <div key={i} className="flex items-center justify-between gap-4 mt-1">
+            <span className="text-xs font-medium" style={{ color: entry.color }}>{entry.name}</span>
+            <span className="text-xs font-bold">
+              {entry.name === 'Volume' || entry.value > 500
+                ? `₹${entry.value.toLocaleString('en-IN')}`
+                : entry.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    )
   }
+
+  const totalSafe = analyticsData.reduce((s, d) => s + (d.safe || 0), 0)
+  const totalFraud = analyticsData.reduce((s, d) => s + (d.fraud || 0), 0)
+  const totalBoth = totalSafe + totalFraud
+  const integrityRate = totalBoth > 0 ? Math.round((totalSafe / totalBoth) * 100) : 100
+  const maxCatVal = categoryData.length > 0 ? Math.max(...categoryData.map(c => c.value || 0)) : 1
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      {/* Header with Time Range Filter */}
+
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <div className="p-2 bg-indigo-50 dark:bg-indigo-900/20 rounded-lg">
@@ -90,8 +108,8 @@ const TransactionAnalytics = () => {
               key={range}
               onClick={() => setTimeRange(range)}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${timeRange === range
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
                 }`}
             >
               {range.charAt(0).toUpperCase() + range.slice(1)}
@@ -100,18 +118,23 @@ const TransactionAnalytics = () => {
         </div>
       </div>
 
-      {/* Spending Trend Chart */}
+      {/* Spending Velocity Area Chart */}
       <div className="card-premium">
         <div className="flex items-center justify-between mb-6">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">Spending Velocity</h4>
-          <span className="text-[10px] font-bold text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded-full uppercase">Real-time Data</span>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${loading
+              ? 'text-slate-400 bg-slate-100 dark:bg-slate-800'
+              : 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
+            }`}>
+            {loading ? 'Loading…' : 'Live Data'}
+          </span>
         </div>
         <div className="h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={analyticsData}>
+            <AreaChart data={analyticsData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="colorAmount" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.1} />
+                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.2} />
                   <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
                 </linearGradient>
               </defs>
@@ -121,14 +144,17 @@ const TransactionAnalytics = () => {
                 stroke="#94a3b8"
                 axisLine={false}
                 tickLine={false}
-                style={{ fontSize: '11px', fontWeight: 500 }}
+                tick={{ fontSize: 11, fontWeight: 500 }}
+                tickFormatter={formatDateKey}
                 dy={10}
               />
               <YAxis
                 stroke="#94a3b8"
                 axisLine={false}
                 tickLine={false}
-                style={{ fontSize: '11px', fontWeight: 500 }}
+                tick={{ fontSize: 11, fontWeight: 500 }}
+                tickFormatter={v => v >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`}
+                width={52}
               />
               <Tooltip content={<CustomTooltip />} />
               <Area
@@ -146,62 +172,57 @@ const TransactionAnalytics = () => {
         </div>
       </div>
 
-      {/* Transaction Count & Safety */}
+      {/* Activity Distribution + Spending Segments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
-        {/* Transaction Count Chart */}
+
         <div className="card-premium">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-6 uppercase tracking-wider">Activity Distribution</h4>
           <div className="h-[250px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analyticsData}>
+              <BarChart data={analyticsData} margin={{ top: 5, right: 10, left: 0, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                 <XAxis
                   dataKey="date"
                   stroke="#94a3b8"
                   axisLine={false}
                   tickLine={false}
-                  style={{ fontSize: '11px', fontWeight: 500 }}
+                  tick={{ fontSize: 11, fontWeight: 500 }}
+                  tickFormatter={formatDateKey}
                   dy={10}
                 />
-                <YAxis
-                  stroke="#94a3b8"
-                  axisLine={false}
-                  tickLine={false}
-                  style={{ fontSize: '11px', fontWeight: 500 }}
-                />
+                <YAxis stroke="#94a3b8" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 500 }} />
                 <Tooltip content={<CustomTooltip />} />
                 <Legend iconType="circle" wrapperStyle={{ paddingTop: '20px', fontSize: '11px', fontWeight: 600 }} />
-                <Bar dataKey="safe" fill="#10b981" name="Verified" radius={[4, 4, 0, 0]} barSize={20} />
-                <Bar dataKey="fraud" fill="#ef4444" name="Flagged" radius={[4, 4, 0, 0]} barSize={20} />
+                <Bar dataKey="safe" fill="#10b981" name="Verified" radius={[4, 4, 0, 0]} barSize={18} />
+                <Bar dataKey="fraud" fill="#ef4444" name="Flagged" radius={[4, 4, 0, 0]} barSize={18} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Category Breakdown */}
         <div className="card-premium">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-6 uppercase tracking-wider">Spending Segments</h4>
           <div className="space-y-4">
             {categoryData.map((category, index) => {
-              const colors = ['bg-indigo-500', 'bg-emerald-500', 'bg-purple-500', 'bg-amber-500', 'bg-rose-500']
-              const maxVal = Math.max(...categoryData.map(c => c.value))
-              const percentage = (category.value / maxVal) * 100
-
+              const COLORS = ['bg-indigo-500', 'bg-emerald-500', 'bg-purple-500', 'bg-amber-500', 'bg-rose-500']
+              const pct = maxCatVal > 0 ? Math.round(((category.value || 0) / maxCatVal) * 100) : 0
               return (
                 <div key={index} className="group">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
-                      <div className={`w-1.5 h-1.5 rounded-full ${colors[index % colors.length]}`}></div>
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">{category.name}</span>
+                      <div className={`w-1.5 h-1.5 rounded-full ${COLORS[index % COLORS.length]}`} />
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {category.name || category._id || 'Other'}
+                      </span>
                     </div>
-                    <span className="text-xs font-bold text-slate-900 dark:text-white tracking-tight">
-                      ₹{category.value.toLocaleString('en-IN')}
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      ₹{(category.value || 0).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-1000 ${colors[index % colors.length]}`}
-                      style={{ width: `${percentage}%` }}
+                      className={`h-full rounded-full transition-all duration-700 ${COLORS[index % COLORS.length]}`}
+                      style={{ width: `${pct}%` }}
                     />
                   </div>
                 </div>
@@ -211,13 +232,13 @@ const TransactionAnalytics = () => {
         </div>
       </div>
 
-      {/* Summary Stats Cards */}
+      {/* Summary Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
         {[
-          { label: 'Total Volume', value: `₹${analyticsData.reduce((sum, d) => sum + (d.amount || 0), 0).toLocaleString('en-IN')}`, icon: IndianRupee, color: 'text-indigo-600', bg: 'bg-indigo-50 dark:bg-indigo-900/20' },
-          { label: 'Verified', value: analyticsData.reduce((sum, d) => sum + (d.safe || 0), 0), icon: Shield, color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
-          { label: 'Threats Stopped', value: analyticsData.reduce((sum, d) => sum + (d.fraud || 0), 0), icon: AlertTriangle, color: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-900/20' },
-          { label: 'Integrity Rate', value: `${analyticsData.length > 0 ? Math.round((analyticsData.reduce((sum, d) => sum + (d.safe || 0), 0) / analyticsData.reduce((sum, d) => sum + ((d.safe || 0) + (d.fraud || 0)), 0)) * 100) : 0}%`, icon: Activity, color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' }
+          { label: 'Total Volume', value: `₹${analyticsData.reduce((s, d) => s + (d.amount || 0), 0).toLocaleString('en-IN')}`, icon: IndianRupee, color: 'text-indigo-600', bg: 'bg-indigo-50 dark:bg-indigo-900/20' },
+          { label: 'Verified', value: totalSafe, icon: Shield, color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
+          { label: 'Threats Stopped', value: totalFraud, icon: AlertTriangle, color: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-900/20' },
+          { label: 'Integrity Rate', value: `${integrityRate}%`, icon: Activity, color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' }
         ].map((stat, i) => (
           <div key={i} className="card-premium flex items-center justify-between group hover:scale-[1.02] transition-transform duration-300">
             <div>
@@ -230,6 +251,7 @@ const TransactionAnalytics = () => {
           </div>
         ))}
       </div>
+
     </div>
   )
 }

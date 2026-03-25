@@ -37,6 +37,10 @@ const alertSchema = new mongoose.Schema({
     description: String,
     weight: Number
   }],
+  featureRisk: {
+    type: Map,
+    of: Number
+  },
   assignedTo: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'

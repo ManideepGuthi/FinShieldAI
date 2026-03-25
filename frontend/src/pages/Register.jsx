@@ -18,6 +18,7 @@ import {
   FileCheck
 } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
+import CameraCapture from '../components/CameraCapture'
 
 const Register = () => {
   const [step, setStep] = useState(1)
@@ -32,7 +33,11 @@ const Register = () => {
     address: '',
     city: '',
     panNumber: '',
-    aadharNumber: ''
+    aadharNumber: '',
+    idPhoto: '',
+    income: '',
+    spendingProfile: 'medium',
+    initialBalance: ''
   })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
@@ -56,9 +61,9 @@ const Register = () => {
         return
       }
     }
-    if (step === 2) {
-      if (!formData.phone || !formData.dob || !formData.gender) {
-        setError('Please fill in basic personal info')
+    if (step === 3) {
+      if (!formData.panNumber || !formData.aadharNumber || !formData.idPhoto) {
+        setError('Please complete identity verification')
         return
       }
     }
@@ -117,13 +122,14 @@ const Register = () => {
             <div className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 w-full bg-slate-200 dark:bg-slate-800 -z-10"></div>
             <div
               className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 bg-primary transition-all duration-500 -z-10"
-              style={{ width: `${((step - 1) / 2) * 100}%` }}
+              style={{ width: `${((step - 1) / 3) * 100}%` }}
             ></div>
 
             {[
               { s: 1, label: 'Account', icon: User },
               { s: 2, label: 'Personal', icon: MapPin },
-              { s: 3, label: 'KYC', icon: FileCheck }
+              { s: 3, label: 'KYC', icon: FileCheck },
+              { s: 4, label: 'Profile', icon: Shield }
             ].map((item) => (
               <div key={item.s} className="flex flex-col items-center gap-2 bg-slate-50 dark:bg-slate-950 px-2">
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${step >= item.s ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
@@ -143,10 +149,12 @@ const Register = () => {
           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50"></div>
 
           <div className="mb-8">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-              {step === 1 ? 'Create Account' : step === 2 ? 'Personal Information' : 'Identity Verification'}
-            </h2>
-            <p className="text-slate-500 text-sm mt-1">Please provide accurate details for financial security compliance.</p>
+      <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+        {step === 1 ? 'Create Account' : step === 2 ? 'Personal Information' : step === 3 ? 'Identity Verification' : 'Financial Profile'}
+      </h2>
+      <p className="text-slate-500 text-sm mt-1">
+        {step === 4 ? 'Tell us about your expected usage for better protection.' : 'Please provide accurate details for financial security compliance.'}
+      </p>
           </div>
 
           {error && (
@@ -337,6 +345,71 @@ const Register = () => {
                       />
                     </div>
                   </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">On-Spot Identity Photo</label>
+                    <CameraCapture onCapture={(img) => setFormData({ ...formData, idPhoto: img })} />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-6 animate-slideInRight">
+                <div className="bg-primary/5 border border-primary/10 p-4 rounded-xl flex items-start gap-4">
+                  <Shield className="w-6 h-6 text-primary mt-1" />
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-sm">Behavioral AI Profiling</h4>
+                    <p className="text-[12px] text-slate-500 leading-relaxed font-medium">This information helps our AI distinguish between your normal habits and potential fraud.</p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Annual Income (INR)</label>
+                    <div className="relative group">
+                      <CreditCard className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-primary transition-colors" />
+                      <input
+                        type="number"
+                        value={formData.income}
+                        onChange={(e) => setFormData({ ...formData, income: e.target.value })}
+                        className="input-standard pl-10 h-12"
+                        placeholder="e.g. 500000"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Initial Deposit (INR)</label>
+                    <div className="relative group">
+                      <Shield className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-primary transition-colors" />
+                      <input
+                        type="number"
+                        value={formData.initialBalance}
+                        onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
+                        className="input-standard pl-10 h-12"
+                        placeholder="e.g. 50000"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Spending Profile</label>
+                    <div className="grid grid-cols-3 gap-3">
+                      {['low', 'medium', 'high'].map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, spendingProfile: p })}
+                          className={`h-12 rounded-xl border-2 font-bold text-sm transition-all capitalize ${formData.spendingProfile === p ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 dark:border-slate-800 text-slate-400 hover:border-slate-200'}`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -353,7 +426,7 @@ const Register = () => {
                 </button>
               )}
 
-              {step < 3 ? (
+              {step < 4 ? (
                 <button
                   type="button"
                   onClick={nextStep}

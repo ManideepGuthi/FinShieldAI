@@ -4,6 +4,15 @@ import { IndianRupee, TrendingUp, Activity } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 
 const SidebarBalance = ({ user }) => {
+  const demoChartData = [
+    { date: 'Mon', amount: 2500 },
+    { date: 'Tue', amount: 4500 },
+    { date: 'Wed', amount: 3000 },
+    { date: 'Thu', amount: 6000 },
+    { date: 'Fri', amount: 3500 },
+    { date: 'Sat', amount: 2000 },
+    { date: 'Sun', amount: 1500 }
+  ]
   const [balance, setBalance] = useState(5000)
   const [transactionHistory, setTransactionHistory] = useState([])
   const [stats, setStats] = useState({
@@ -22,26 +31,21 @@ const SidebarBalance = ({ user }) => {
         axios.get('/api/auth/balance'),
         axios.get('/api/transactions?limit=7')
       ])
-      setBalance(balanceRes.data.balance)
-      if (transRes.data.transactions) {
-        setTransactionHistory(transRes.data.transactions)
-        calculateStats(transRes.data.transactions)
+      setBalance(balanceRes.data.balance || 0)
+      const txns = transRes.data.transactions || []
+      if (txns.length > 0) {
+        setTransactionHistory(txns)
+        calculateStats(txns)
+      } else {
+        // No transactions yet — use demo data so chart renders
+        setTransactionHistory(demoChartData)
+        calculateStats(demoChartData)
       }
     } catch (error) {
       console.error('Error fetching user data:', error)
-      // Demo data
       setBalance(50000)
-      const demoData = [
-        { date: 'Mon', amount: 2500 },
-        { date: 'Tue', amount: 4500 },
-        { date: 'Wed', amount: 3000 },
-        { date: 'Thu', amount: 6000 },
-        { date: 'Fri', amount: 3500 },
-        { date: 'Sat', amount: 2000 },
-        { date: 'Sun', amount: 1500 }
-      ]
-      setTransactionHistory(demoData)
-      calculateStats(demoData)
+      setTransactionHistory(demoChartData)
+      calculateStats(demoChartData)
     }
   }
 
@@ -54,8 +58,11 @@ const SidebarBalance = ({ user }) => {
     })
   }
 
+  // Prepare chart data — handle both real DB transactions and demo data
   const chartData = transactionHistory.map(t => ({
-    name: t.date || new Date(t.timestamp).toLocaleDateString('en-US', { weekday: 'short' }),
+    name: t.date
+      ? t.date
+      : new Date(t.timestamp || t.createdAt).toLocaleDateString('en-US', { weekday: 'short' }),
     amount: t.amount || 0
   }))
 

@@ -24,14 +24,30 @@ import {
 } from 'lucide-react'
 import LoadingSpinner from './LoadingSpinner'
 import PaymentModal from './PaymentModal'
+import { useSocket } from '../context/SocketContext'
 
 const Layout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
-  const { user, geoData, logout, authLoading } = useAuth()
+  const { user, geoData, logout, authLoading, fetchUser } = useAuth()
+  const socket = useSocket()
   const { darkMode, toggleTheme } = useTheme()
   const location = useLocation()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    if (socket) {
+      socket.on('KYC_REVOKED', (data) => {
+        alert(`⚠️ ${data.message}`)
+        // Refresh user data to update profile UI
+        fetchUser()
+      })
+
+      return () => {
+        socket.off('KYC_REVOKED')
+      }
+    }
+  }, [socket, fetchUser])
 
   const handleLogout = () => {
     logout()
@@ -40,6 +56,7 @@ const Layout = ({ children }) => {
 
   const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['user', 'analyst', 'admin'] },
+    { path: '/analyst/dashboard', label: 'Analyst Hub', icon: Shield, roles: ['analyst', 'admin'] },
     { path: '/balance', label: 'Balance', icon: CreditCard, roles: ['user', 'analyst', 'admin'] },
     { path: '/transactions', label: 'Transactions', icon: Receipt, roles: ['user', 'analyst', 'admin'] },
     { path: '/alerts', label: 'Alerts', icon: AlertTriangle, roles: ['user', 'analyst', 'admin'] },
@@ -48,8 +65,8 @@ const Layout = ({ children }) => {
   ]
 
   const adminNavItems = [
-    { path: '/users', label: 'User Management', icon: Users, roles: ['admin'] },
-    { path: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, roles: ['admin'] },
+    { path: '/users', label: 'User Management', icon: Users, roles: ['admin', 'analyst'] },
+    { path: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, roles: ['admin', 'dataSecurity'] },
     { path: '/admin/logs', label: 'Audit Logs', icon: FileText, roles: ['admin'] },
     { path: '/admin/settings', label: 'System Settings', icon: Settings, roles: ['admin'] }
   ]

@@ -21,13 +21,13 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['user', 'analyst', 'admin'],
+    enum: ['user', 'analyst', 'admin', 'dataSecurity'],
     default: 'user'
   },
   status: {
     type: String,
-    enum: ['active', 'inactive', 'suspended'],
-    default: 'active'
+    enum: ['active', 'inactive', 'suspended', 'pending_activation'],
+    default: 'pending_activation'
   },
   lastLogin: {
     type: Date
@@ -84,6 +84,7 @@ const userSchema = new mongoose.Schema({
     passportNumber: String,
     governmentIdType: String,
     governmentIdNumber: String,
+    idPhoto: String, // Base64 or URL of captured photo
     idVerificationStatus: {
       type: String,
       enum: ['pending', 'verified', 'rejected'],
@@ -119,6 +120,11 @@ const userSchema = new mongoose.Schema({
     minlength: 4,
     select: false
   },
+  duressPin: {
+    type: String,
+    minlength: 4,
+    select: false
+  },
   pinSet: {
     type: Boolean,
     default: false
@@ -131,10 +137,36 @@ const userSchema = new mongoose.Schema({
     pinLockedUntil: {
       type: Date,
       default: null
+    },
+    isDuressFlagged: {
+      type: Boolean,
+      default: false
+    },
+    lockUntil: {
+      type: Date,
+      default: null
+    },
+    lockReason: {
+      type: String,
+      default: null
     }
+  },
+  income: {
+    type: Number,
+    default: 0
+  },
+  spendingProfile: {
+    type: String,
+    enum: ['low', 'medium', 'high'],
+    default: 'medium'
+  },
+  initialBalance: {
+    type: Number,
+    default: 0
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  bufferCommands: false
 });
 
 // Hash password and pin before saving
@@ -145,6 +177,9 @@ userSchema.pre('save', async function (next) {
   if (this.isModified('transactionPin')) {
     this.transactionPin = await bcrypt.hash(this.transactionPin, 10);
     this.pinSet = !!this.transactionPin;
+  }
+  if (this.isModified('duressPin')) {
+    this.duressPin = await bcrypt.hash(this.duressPin, 10);
   }
   next();
 });
@@ -159,11 +194,18 @@ userSchema.methods.comparePin = async function (candidatePin) {
   return await bcrypt.compare(candidatePin, this.transactionPin);
 };
 
+// Compare Duress PIN method
+userSchema.methods.compareDuressPin = async function (candidatePin) {
+  if (!this.duressPin) return false;
+  return await bcrypt.compare(candidatePin, this.duressPin);
+};
+
 // Remove sensitive fields from JSON output
 userSchema.methods.toJSON = function () {
   const user = this.toObject();
   delete user.password;
   delete user.transactionPin;
+  delete user.duressPin;
   return user;
 };
 
