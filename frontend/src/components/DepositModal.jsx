@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import axios from 'axios'
-import { X, AlertCircle, CheckCircle, Wallet, CreditCard, Send } from 'lucide-react'
+import { X, AlertCircle, CheckCircle, Wallet, CreditCard, Send, Clock } from 'lucide-react'
 
 const DepositModal = ({ onClose, onSuccess }) => {
   const [amount, setAmount] = useState('')
@@ -8,6 +8,7 @@ const DepositModal = ({ onClose, onSuccess }) => {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+  const [approvalStatus, setApprovalStatus] = useState(null) // 'pending_approval' or 'completed'
 
   const handleAmountChange = (e) => {
     const value = e.target.value.replace(/[^0-9.]/g, '')
@@ -51,16 +52,24 @@ const DepositModal = ({ onClose, onSuccess }) => {
         paymentMethod
       })
 
-      setSuccess(true)
-      setAmount('')
+      if (response.data.status === 'pending_approval') {
+        // AI flagged as suspicious - waiting for admin approval
+        setApprovalStatus('pending_approval')
+        setSuccess(true)
+      } else {
+        // Instant approval
+        setApprovalStatus('completed')
+        setSuccess(true)
+        setAmount('')
 
-      // Auto close and callback after 2 seconds
-      setTimeout(() => {
-        if (typeof onSuccess === 'function') {
-          onSuccess(response.data.newBalance)
-        }
-        onClose()
-      }, 2000)
+        // Auto close after 2 seconds
+        setTimeout(() => {
+          if (typeof onSuccess === 'function') {
+            onSuccess(response.data.newBalance)
+          }
+          onClose()
+        }, 2000)
+      }
     } catch (err) {
       setLoading(false)
       setError(err.response?.data?.error || 'Failed to process deposit. Please try again.')
@@ -95,14 +104,42 @@ const DepositModal = ({ onClose, onSuccess }) => {
 
         {/* Body */}
         <div className="px-8 pb-8 pt-6">
-          {success ? (
+          {success && approvalStatus === 'pending_approval' ? (
+            <div className="py-12 flex flex-col items-center justify-center space-y-6 animate-in zoom-in duration-300">
+              <div className="w-20 h-20 bg-amber-50 dark:bg-amber-900/20 rounded-full flex items-center justify-center">
+                <Clock className="w-10 h-10 text-amber-500" />
+              </div>
+              <div className="text-center">
+                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Deposit Under Review</h3>
+                <p className="text-gray-600 dark:text-gray-400 text-sm mb-4">
+                  ₹{parseFloat(amount).toLocaleString('en-IN')} deposit flagged for verification
+                </p>
+                <div className="p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 rounded-lg mb-4">
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    🔍 Our compliance team is reviewing your deposit based on spending patterns. 
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-2">
+                    ⏱️ Expected review time: 24-48 hours. We'll notify you once verified.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={onClose}
+                className="px-6 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          ) : success ? (
             <div className="py-12 flex flex-col items-center justify-center space-y-6 animate-in zoom-in duration-300">
               <div className="w-20 h-20 bg-emerald-50 dark:bg-emerald-900/20 rounded-full flex items-center justify-center">
                 <CheckCircle className="w-10 h-10 text-emerald-500" />
               </div>
               <div className="text-center">
                 <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Deposit Successful!</h3>
-                <p className="text-gray-600 dark:text-gray-400">₹{parseFloat(amount).toLocaleString('en-IN')} has been added to your wallet</p>
+                <p className="text-gray-600 dark:text-gray-400">
+                  ₹{parseFloat(amount).toLocaleString('en-IN')} has been added to your wallet
+                </p>
               </div>
               <p className="text-xs text-gray-400 italic">Closing in 2 seconds...</p>
             </div>
@@ -179,7 +216,7 @@ const DepositModal = ({ onClose, onSuccess }) => {
               {/* Info Box */}
               <div className="p-4 bg-blue-50 dark:bg-blue-900/10 rounded-xl border border-blue-100 dark:border-blue-900/30">
                 <p className="text-xs text-blue-700 dark:text-blue-400 font-medium">
-                  💡 Funds will be credited instantly to your wallet after payment verification.
+                  🤖 <strong>AI Verification</strong>: Your deposit will be analyzed against your spending patterns. Large or unusual deposits may require admin approval (24-48 hrs).
                 </p>
               </div>
 

@@ -398,7 +398,7 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// 💰 DEPOSIT / ADD BALANCE ENDPOINT
+// 💰 ENHANCED DEPOSIT / ADD BALANCE ENDPOINT WITH AI VERIFICATION
 router.post('/deposit', auth, async (req, res) => {
   try {
     const { amount, paymentMethod = 'bank_transfer' } = req.body;
@@ -428,7 +428,7 @@ router.post('/deposit', auth, async (req, res) => {
     }
 
     // Get user
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('+transactionPin');
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -438,14 +438,119 @@ router.post('/deposit', auth, async (req, res) => {
       user.bankDetails = { balance: 0, accountNumber: '', ifscCode: '' };
     }
 
+    // 🤖 AI VERIFICATION: Analyze spending pattern for suspicious deposits
+    let riskScore = 0;
+    let status = 'safe';
+    let reasons = [];
+    let requiresAdminApproval = false;
+
+    try {
+      // Get user's historical transactions to calculate average
+      const userTransactions = await Transaction.find({ userId }).sort({ createdAt: -1 }).limit(10);
+      const avgTransaction = userTransactions.length > 0 
+        ? userTransactions.reduce((sum, tx) => sum + tx.amount, 0) / userTransactions.length 
+        : 0;
+
+      // Calculate deposit features for AI model
+      const depositsInPast7Days = await Transaction.countDocuments({
+        userId,
+        type: 'deposit',
+        createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+      });
+
+      const totalDepositedInPast7Days = await Transaction.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(userId),
+            type: 'deposit',
+            createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+          }
+        },
+        { $group: { _id: null, total: { $sum: '$amount' } } }
+      ]);
+
+      const totalDeposited7D = totalDepositedInPast7Days[0]?.total || 0;
+
+      // 🚨 RISK INDICATORS for suspicious deposits:
+      // 1. Deposit much larger than user's typical transactions
+      if (depositAmount > avgTransaction * 5 && avgTransaction > 0) {
+        riskScore += 25;
+        reasons.push('Deposit significantly larger than typical transactions');
+      }
+
+      // 2. Too many deposits in short time (deposits in past 7 days)
+      if (depositsInPast7Days > 5) {
+        riskScore += 30;
+        reasons.push('Unusually frequent deposits detected');
+      }
+
+      // 3. Total deposit amount in 7 days suspicious
+      if (totalDeposited7D + depositAmount > user.income / 2) {
+        riskScore += 35;
+        reasons.push('Total deposit amount exceeds expected spending pattern');
+      }
+
+      // 4. Round amount (suspicious pattern)
+      if (depositAmount % 1000 === 0 && depositAmount >= 10000) {
+        riskScore += 15;
+        reasons.push('Round deposit amount detected');
+      }
+
+      // 5. Very early morning deposits (suspicious timing)
+      const hour = new Date().getHours();
+      if (hour >= 2 && hour <= 6) {
+        riskScore += 20;
+        reasons.push('Unusual deposit timing detected');
+      }
+
+      // Call AI Model for predictive analysis
+      try {
+        const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
+          amount: depositAmount,
+          avg_transaction: avgTransaction,
+          deposits_7d: depositsInPast7Days,
+          total_deposited_7d: totalDeposited7D,
+          user_income: user.income,
+          spending_profile: user.spendingProfile
+        });
+
+        if (aiResponse.data.success) {
+          riskScore = Math.max(riskScore, aiResponse.data.risk_score || 0);
+          if (aiResponse.data.reasons) {
+            reasons = [...new Set([...reasons, ...aiResponse.data.reasons])]; // Remove duplicates
+          }
+        }
+      } catch (aiErr) {
+        console.error('AI Model error (using fallback):', aiErr.message);
+        // Continue with fallback scoring
+      }
+
+      // Determine status and approval requirement
+      if (riskScore >= 70) {
+        status = 'fraud';
+        requiresAdminApproval = true;
+      } else if (riskScore >= 40) {
+        status = 'suspicious';
+        requiresAdminApproval = true;
+      } else {
+        status = 'safe';
+        requiresAdminApproval = false;
+      }
+    } catch (analysisErr) {
+      console.error('Deposit analysis error:', analysisErr);
+      riskScore = 10; // Default low risk if analysis fails
+      status = 'safe';
+      requiresAdminApproval = false;
+    }
+
     // Create deposit transaction
     const transaction = new Transaction({
       userId,
       amount: depositAmount,
       type: 'deposit',
       paymentMethod,
-      status: 'safe',
-      riskScore: 0,
+      status: requiresAdminApproval ? 'pending_approval' : status,
+      riskScore,
       merchant: { name: 'Wallet Top-up' },
       location: {
         city: user.location?.city || 'Unknown',
@@ -456,14 +561,50 @@ router.post('/deposit', auth, async (req, res) => {
         os: 'web',
         browser: req.headers['user-agent']
       },
-      reasons: ['Deposit via wallet top-up'],
-      isFlagged: false,
-      paymentStatus: 'completed'
+      reasons,
+      isFlagged: requiresAdminApproval,
+      paymentStatus: requiresAdminApproval ? 'pending' : 'completed',
+      depositApprovalRequired: requiresAdminApproval
     });
 
     await transaction.save();
 
-    // ✅ ADD FUNDS TO BALANCE
+    // 📋 IF APPROVAL REQUIRED: Create alert for admin
+    if (requiresAdminApproval) {
+      const alert = new Alert({
+        userId,
+        transactionId: transaction._id,
+        type: status === 'fraud' ? 'fraud' : 'warning',
+        severity: riskScore >= 80 ? 'critical' : riskScore >= 60 ? 'high' : 'medium',
+        message: `Suspicious deposit detected - requires admin approval`,
+        details: `Deposit of ₹${depositAmount.toLocaleString('en-IN')} from user ${user.name} flagged with risk score ${riskScore}. Reasons: ${reasons.join(', ')}`,
+        riskFactors: reasons.map((r, idx) => ({ factor: r, weight: 25 * (idx + 1) })),
+        action: 'review_deposit'
+      });
+      await alert.save();
+
+      // Emit alert to admins via Socket.io
+      const io = req.app.get('io');
+      if (io) {
+        io.emit('deposit-review-required', {
+          alert,
+          transaction,
+          user: { name: user.name, email: user.email }
+        });
+      }
+
+      return res.status(202).json({
+        success: false,
+        status: 'pending_approval',
+        message: `Your deposit of ₹${depositAmount.toLocaleString('en-IN')} is under review by our compliance team. We'll notify you once it's verified.`,
+        transactionId: transaction._id,
+        riskScore,
+        reasons,
+        estimatedReviewTime: '24-48 hours'
+      });
+    }
+
+    // ✅ IF SAFE: ADD FUNDS IMMEDIATELY
     user.bankDetails.balance += depositAmount;
     await user.save();
 
@@ -478,16 +619,127 @@ router.post('/deposit', auth, async (req, res) => {
       });
     }
 
-    // Return success with updated balance
     res.status(201).json({
       success: true,
+      status: 'completed',
       transaction,
       newBalance: user.bankDetails.balance,
-      message: `Successfully deposited ₹${depositAmount.toLocaleString('en-IN')} to your wallet`
+      message: `Successfully deposited ₹${depositAmount.toLocaleString('en-IN')} to your wallet`,
+      riskScore,
+      reasons: reasons.length > 0 ? reasons : []
     });
   } catch (error) {
     console.error('Deposit error:', error);
     res.status(500).json({ error: 'Server error during deposit' });
+  }
+});
+
+// 🔐 ADMIN: Approve/Reject Pending Deposits
+router.put('/deposit/:transactionId/approve', auth, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin' && req.user.role !== 'analyst') {
+      return res.status(403).json({ error: 'Only admins can approve deposits' });
+    }
+
+    const { action, notes } = req.body; // action: 'approve' or 'reject'
+    const { transactionId } = req.params;
+
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ error: 'Action must be approve or reject' });
+    }
+
+    const transaction = await Transaction.findById(transactionId);
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.type !== 'deposit' || transaction.status !== 'pending_approval') {
+      return res.status(400).json({ error: 'Transaction is not pending approval' });
+    }
+
+    const user = await User.findById(transaction.userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (action === 'approve') {
+      // Approve: Add balance
+      user.bankDetails.balance += transaction.amount;
+      transaction.status = 'safe';
+      transaction.paymentStatus = 'completed';
+      transaction.depositApprovalRequired = false;
+    } else {
+      // Reject: Don't add balance
+      transaction.status = 'fraud';
+      transaction.paymentStatus = 'failed';
+      transaction.depositApprovalRequired = false;
+    }
+
+    transaction.reviewedBy = req.user._id;
+    transaction.reviewedAt = new Date();
+    if (notes) transaction.notes = notes;
+
+    await transaction.save();
+    await user.save();
+
+    // Update alert status
+    await Alert.findOneAndUpdate(
+      { transactionId: transaction._id },
+      {
+        status: action === 'approve' ? 'resolved' : 'rejected',
+        resolvedBy: req.user._id,
+        resolvedAt: new Date(),
+        resolution: { action, notes }
+      }
+    );
+
+    // Emit update to user via Socket.io
+    const io = req.app.get('io');
+    if (io) {
+      if (action === 'approve') {
+        io.emit('balance-updated', {
+          userId: transaction.userId,
+          newBalance: user.bankDetails.balance,
+          message: `Deposit of ₹${transaction.amount} approved`
+        });
+        io.emit('deposit-approved', { transactionId, amount: transaction.amount });
+      } else {
+        io.emit('deposit-rejected', { transactionId, amount: transaction.amount });
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Deposit ${action === 'approve' ? 'approved' : 'rejected'}`,
+      transaction,
+      userNewBalance: action === 'approve' ? user.bankDetails.balance : user.bankDetails.balance
+    });
+  } catch (error) {
+    console.error('Approve deposit error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// 📋 GET PENDING DEPOSIT APPROVALS (for admin)
+router.get('/deposits/pending', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin' && req.user.role !== 'analyst') {
+      return res.status(403).json({ error: 'Only admins can view pending deposits' });
+    }
+
+    const pendingDeposits = await Transaction.find({
+      type: 'deposit',
+      status: 'pending_approval'
+    })
+      .populate('userId', 'name email profile.phone')
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    res.json({ deposits: pendingDeposits, count: pendingDeposits.length });
+  } catch (error) {
+    console.error('Get pending deposits error:', error);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
