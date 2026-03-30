@@ -4,6 +4,9 @@ const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 const Alert = require('../models/Alert');
 const { auth, analystOrAdmin } = require('../middleware/auth');
+const { decrypt, generateOTP } = require('../utils/encryption');
+const { generateAndStoreOTP, verifyOTP } = require('../utils/otpManager');
+const { sendReceiptEmail } = require('../utils/receiptGenerator');
 const axios = require('axios');
 
 const router = express.Router();
@@ -101,6 +104,73 @@ router.post('/', auth, async (req, res) => {
         message: 'Your account is currently pending KYC activation or is suspended. Transactions are disabled.' 
       });
     }
+
+    // --- ACCOUNT LIMITS ENFORCEMENT ---
+    if (!user.accountLimits) {
+      user.accountLimits = {
+        dailyWithdrawalLimit: 10000,
+        dailyTransferLimit: 50000,
+        monthlyLimit: 500000,
+        currentDailyUsage: 0,
+        currentMonthlyUsage: 0
+      };
+    }
+
+    // Reset daily usage if new day
+    const lastTransactionDate = await Transaction.findOne({ userId }).sort({ createdAt: -1 });
+    if (lastTransactionDate) {
+      const lastDate = new Date(lastTransactionDate.createdAt);
+      const today = new Date();
+      if (lastDate.toDateString() !== today.toDateString()) {
+        user.accountLimits.currentDailyUsage = 0;
+      }
+    }
+
+    // Reset monthly usage if new month
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    
+    if (lastTransactionDate && lastTransactionDate.createdAt < monthStart) {
+      user.accountLimits.currentMonthlyUsage = 0;
+    }
+
+    // Check daily limits based on transaction type
+    if (type === 'withdrawal') {
+      const dailyLimit = user.accountLimits.dailyWithdrawalLimit || 10000;
+      if (user.accountLimits.currentDailyUsage + amount > dailyLimit) {
+        return res.status(400).json({
+          error: 'Daily Withdrawal Limit Exceeded',
+          message: `You have reached your daily withdrawal limit of ₹${dailyLimit.toLocaleString('en-IN')}. Current usage: ₹${user.accountLimits.currentDailyUsage.toLocaleString('en-IN')}`,
+          dailyLimit,
+          currentUsage: user.accountLimits.currentDailyUsage,
+          remaining: dailyLimit - user.accountLimits.currentDailyUsage
+        });
+      }
+    } else if (type === 'transfer') {
+      const dailyLimit = user.accountLimits.dailyTransferLimit || 50000;
+      if (user.accountLimits.currentDailyUsage + amount > dailyLimit) {
+        return res.status(400).json({
+          error: 'Daily Transfer Limit Exceeded',
+          message: `You have reached your daily transfer limit of ₹${dailyLimit.toLocaleString('en-IN')}. Current usage: ₹${user.accountLimits.currentDailyUsage.toLocaleString('en-IN')}`,
+          dailyLimit,
+          currentUsage: user.accountLimits.currentDailyUsage,
+          remaining: dailyLimit - user.accountLimits.currentDailyUsage
+        });
+      }
+    }
+
+    // Check monthly limit
+    const monthlyLimit = user.accountLimits.monthlyLimit || 500000;
+    if (user.accountLimits.currentMonthlyUsage + amount > monthlyLimit) {
+      return res.status(400).json({
+        error: 'Monthly Limit Exceeded',
+        message: `You have reached your monthly limit of ₹${monthlyLimit.toLocaleString('en-IN')}. Current usage: ₹${user.accountLimits.currentMonthlyUsage.toLocaleString('en-IN')}`,
+        monthlyLimit,
+        currentUsage: user.accountLimits.currentMonthlyUsage,
+        remaining: monthlyLimit - user.accountLimits.currentMonthlyUsage
+      });
+    }
+    // --- END ACCOUNT LIMITS ENFORCEMENT ---
 
     if (!user.bankDetails || user.bankDetails.balance < amount) {
       return res.status(400).json({ error: 'Insufficient funds for this transaction' });
@@ -401,5 +471,445 @@ function simulateRiskScore(amount, location, device) {
 
   return Math.min(100, Math.round(score));
 }
+
+// ============ NEW PAYMENT FEATURES ============
+
+// Generate OTP for large transfers (>₹10,000)
+router.post('/:id/otp/generate', auth, async (req, res) => {
+  try {
+    const transaction = await Transaction.findById(req.params.id);
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    if (transaction.amount <= 10000 && transaction.type !== 'transfer') {
+      return res.status(400).json({ error: 'OTP not required for this transaction' });
+    }
+
+    const user = await User.findById(req.user._id);
+    await generateAndStoreOTP(req.user._id.toString(), user.email, transaction._id.toString());
+
+    res.json({ 
+      message: 'OTP sent to your registered email',
+      email: user.email.slice(0, 3) + '***' + user.email.slice(-10)
+    });
+  } catch (error) {
+    console.error('Generate OTP error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Verify OTP for transaction
+router.post('/:id/otp/verify', auth, async (req, res) => {
+  try {
+    const { otp } = req.body;
+    if (!otp) {
+      return res.status(400).json({ error: 'OTP is required' });
+    }
+
+    const transaction = await Transaction.findById(req.params.id);
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const isValid = verifyOTP(req.user._id.toString(), otp, transaction._id.toString());
+    if (!isValid) {
+      return res.status(401).json({ error: 'Invalid or expired OTP' });
+    }
+
+    transaction.otpVerified = true;
+    transaction.otpVerifiedAt = new Date();
+    transaction.paymentStatus = 'completed';
+    await transaction.save();
+
+    // Send receipt
+    const user = await User.findById(req.user._id);
+    await sendReceiptEmail(user.email, transaction, user);
+
+    res.json({ 
+      message: 'OTP verified successfully',
+      transaction: {
+        id: transaction._id,
+        status: transaction.paymentStatus
+      }
+    });
+  } catch (error) {
+    console.error('Verify OTP error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Refund/Reverse a transaction
+router.post('/:id/refund', auth, async (req, res) => {
+  try {
+    const { reason } = req.body;
+    if (!reason) {
+      return res.status(400).json({ error: 'Refund reason is required' });
+    }
+
+    const originalTransaction = await Transaction.findById(req.params.id);
+    if (!originalTransaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (originalTransaction.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Can only refund completed transfers or purchases
+    if (!['transfer', 'purchase'].includes(originalTransaction.type)) {
+      return res.status(400).json({ error: 'Only transfers and purchases can be refunded' });
+    }
+
+    // Check if already refunded
+    const existingRefund = await Transaction.findOne({
+      reversalOf: originalTransaction._id
+    });
+    if (existingRefund) {
+      return res.status(400).json({ error: 'This transaction has already been refunded' });
+    }
+
+    const user = await User.findById(req.user._id);
+    
+    // Create refund transaction
+    const refundTransaction = new Transaction({
+      userId: req.user._id,
+      amount: originalTransaction.amount,
+      type: 'refund',
+      status: 'completed',
+      paymentStatus: 'completed',
+      reversalOf: originalTransaction._id,
+      reversalReason: reason,
+      riskScore: 0,
+      location: originalTransaction.location,
+      device: originalTransaction.device,
+      merchant: originalTransaction.merchant
+    });
+
+    await refundTransaction.save();
+
+    // Credit user's account
+    user.bankDetails.balance += originalTransaction.amount;
+    await user.save();
+
+    // If transfer, also update recipient
+    if (originalTransaction.type === 'transfer' && originalTransaction.recipientUserId) {
+      const recipient = await User.findById(originalTransaction.recipientUserId);
+      if (recipient) {
+        recipient.bankDetails.balance -= originalTransaction.amount;
+        await recipient.save();
+      }
+    }
+
+    // Mark original as refunded
+    originalTransaction.refundStatus = 'completed';
+    await originalTransaction.save();
+
+    // Send notification
+    const io = req.app.get('io');
+    if (io) {
+      io.to(req.user._id.toString()).emit('refund-processed', {
+        originalTransactionId: originalTransaction._id,
+        refundAmount: originalTransaction.amount,
+        reason
+      });
+    }
+
+    // Send receipt
+    await sendReceiptEmail(user.email, refundTransaction, user);
+
+    res.json({
+      message: 'Refund processed successfully',
+      refundTransaction: {
+        id: refundTransaction._id,
+        amount: refundTransaction.amount,
+        status: refundTransaction.paymentStatus
+      }
+    });
+  } catch (error) {
+    console.error('Refund error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Get receipt for transaction
+router.get('/:id/receipt', auth, async (req, res) => {
+  try {
+    const transaction = await Transaction.findById(req.params.id)
+      .populate('userId', 'name email bankDetails')
+      .populate('recipientUserId', 'name bankDetails');
+
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.userId._id.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const { generateReceiptData } = require('../utils/receiptGenerator');
+    const receiptData = generateReceiptData(transaction, transaction.userId, transaction.recipientUserId);
+
+    res.json({
+      receipt: {
+        id: transaction._id,
+        html: receiptData.html,
+        filename: receiptData.filename,
+        timestamp: receiptData.timestamp
+      }
+    });
+  } catch (error) {
+    console.error('Get receipt error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Send receipt email
+router.post('/:id/receipt/send', auth, async (req, res) => {
+  try {
+    const transaction = await Transaction.findById(req.params.id)
+      .populate('userId', 'name email')
+      .populate('recipientUserId', 'name bankDetails');
+
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.userId._id.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const user = await User.findById(req.user._id);
+    const sent = await sendReceiptEmail(user.email, transaction, transaction.userId, transaction.recipientUserId || null);
+
+    if (!sent) {
+      return res.status(500).json({ error: 'Failed to send receipt email' });
+    }
+
+    transaction.receiptGenerated = true;
+    transaction.receiptSentTo = user.email;
+    await transaction.save();
+
+    res.json({ message: 'Receipt sent successfully to your email' });
+  } catch (error) {
+    console.error('Send receipt error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Get account limits
+router.get('/limits/current', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    const limits = user.accountLimits || {
+      dailyWithdrawalLimit: 10000,
+      dailyTransferLimit: 50000,
+      monthlyLimit: 500000,
+      currentDailyUsage: 0,
+      currentMonthlyUsage: 0
+    };
+
+    res.json({
+      limits: {
+        dailyWithdrawal: {
+          limit: limits.dailyWithdrawalLimit,
+          used: limits.currentDailyUsage,
+          remaining: limits.dailyWithdrawalLimit - limits.currentDailyUsage
+        },
+        dailyTransfer: {
+          limit: limits.dailyTransferLimit,
+          used: limits.currentDailyUsage,
+          remaining: limits.dailyTransferLimit - limits.currentDailyUsage
+        },
+        monthly: {
+          limit: limits.monthlyLimit,
+          used: limits.currentMonthlyUsage,
+          remaining: limits.monthlyLimit - limits.currentMonthlyUsage
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Get limits error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Get recipient account details
+router.get('/recipient/:accountNumber', auth, async (req, res) => {
+  try {
+    const recipient = await User.findOne({
+      'bankDetails.accountNumber': req.params.accountNumber
+    }).select('name bankDetails');
+
+    if (!recipient) {
+      return res.status(404).json({ error: 'Recipient account not found' });
+    }
+
+    if (recipient._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({ error: 'Cannot transfer to your own account' });
+    }
+
+    res.json({
+      recipient: {
+        name: recipient.name,
+        accountNumber: recipient.bankDetails.accountNumber,
+        accountType: recipient.bankDetails.accountType,
+        bankName: recipient.bankDetails.bankName
+      }
+    });
+  } catch (error) {
+    console.error('Get recipient error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Dedicated Withdrawal Endpoint
+router.post('/withdraw', auth, async (req, res) => {
+  try {
+    const { amount, location, device, transactionPin } = req.body;
+
+    // Validation
+    if (!amount || isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Valid withdrawal amount is required' });
+    }
+
+    const user = await User.findById(req.user._id).select('+transactionPin');
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Status check
+    if (user.status !== 'active') {
+      return res.status(403).json({ 
+        error: 'Account Not Active',
+        message: 'Your account is not active. Withdrawals are disabled.'
+      });
+    }
+
+    // Balance check
+    if (!user.bankDetails || user.bankDetails.balance < amount) {
+      return res.status(400).json({ error: 'Insufficient funds for withdrawal' });
+    }
+
+    // PIN verification
+    if (!transactionPin) {
+      return res.status(400).json({ error: 'Transaction PIN is required' });
+    }
+
+    const isPinMatch = await user.comparePin(transactionPin);
+    if (!isPinMatch) {
+      user.security.pinAttempts += 1;
+      if (user.security.pinAttempts >= 3) {
+        user.security.pinLockedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await user.save();
+        return res.status(403).json({
+          error: 'Account locked. Maximum PIN attempts exceeded.',
+          lockedUntil: user.security.pinLockedUntil
+        });
+      }
+      await user.save();
+      return res.status(401).json({
+        error: 'Incorrect PIN',
+        attemptsLeft: 3 - user.security.pinAttempts
+      });
+    }
+
+    // Reset PIN attempts
+    user.security.pinAttempts = 0;
+
+    // Call AI Model for fraud detection
+    let riskScore = 0;
+    let status = 'safe';
+    let reasons = [];
+
+    try {
+      const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
+        amount,
+        distance_from_home: Math.random() * 50,
+        distance_from_last_transaction: Math.random() * 100,
+        ratio_to_median_purchase_price: 1.0,
+        used_chip: 0,
+        used_pin_number: 1,
+        online_order: 0,
+        profile_multiplier: 1.0
+      });
+
+      if (aiResponse.data.success) {
+        riskScore = aiResponse.data.risk_score || aiResponse.data.fraud_score;
+        status = aiResponse.data.status;
+        reasons = aiResponse.data.reasons;
+      }
+
+      if (status === 'fraud' && riskScore > 85) {
+        return res.status(403).json({
+          error: 'Withdrawal Blocked',
+          message: 'This withdrawal was blocked due to high fraud risk.',
+          riskScore,
+          reasons
+        });
+      }
+    } catch (aiErr) {
+      console.error('AI Model error:', aiErr.message);
+      riskScore = 30;
+      reasons = ['AI Model unavailable - using heuristic check'];
+    }
+
+    // Create withdrawal transaction
+    const withdrawal = new Transaction({
+      userId: req.user._id,
+      amount,
+      type: 'withdrawal',
+      status: 'completed',
+      paymentStatus: 'completed',
+      riskScore,
+      location: { city: location, country: 'IN' },
+      device: { os: device },
+      reasons,
+      isFlagged: status !== 'safe'
+    });
+
+    await withdrawal.save();
+
+    // Debit account
+    user.bankDetails.balance -= amount;
+    await user.save();
+
+    // Send receipt
+    await sendReceiptEmail(user.email, withdrawal, user);
+
+    // Emit real-time notification
+    const io = req.app.get('io');
+    if (io) {
+      io.to(req.user._id.toString()).emit('withdrawal-processed', {
+        amount,
+        newBalance: user.bankDetails.balance
+      });
+      io.emit('new-transaction', withdrawal);
+    }
+
+    res.status(201).json({
+      message: 'Withdrawal successful',
+      transaction: {
+        id: withdrawal._id,
+        amount,
+        newBalance: user.bankDetails.balance,
+        status: 'completed'
+      }
+    });
+  } catch (error) {
+    console.error('Withdrawal error:', error);
+    res.status(500).json({ error: 'Withdrawal failed. Please try again.' });
+  }
+});
+
+// ============ END NEW PAYMENT FEATURES ============
 
 module.exports = router;

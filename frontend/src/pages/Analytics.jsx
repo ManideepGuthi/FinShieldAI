@@ -91,36 +91,30 @@ const Analytics = () => {
 
       setAnalytics(summaryRes.data)
 
-      const rawTrends = trendsRes.data.trends || []
-      setTrends(rawTrends.length > 0 ? rawTrends : DEMO_TRENDS)
-
+      setTrends(rawTrends)
+      
       const riskBucketLabels = { 0: 'Very Low (0-20)', 20: 'Low (20-40)', 40: 'Medium (40-60)', 60: 'High (60-80)', 80: 'Critical (80+)' }
       const rawDist = riskRes.data.distribution || []
-      if (rawDist.length > 0) {
-        const distData = rawDist.map(item => ({
-          name: item._id === 'Other' ? 'Other' : (riskBucketLabels[item._id] || `Score ${item._id}`),
-          value: item.count,
-          color: item._id === 'Other' ? '#6b7280' : item._id >= 80 ? '#ef4444' : item._id >= 40 ? '#f59e0b' : '#22c55e'
-        }))
-        setRiskDistribution(distData)
-      } else {
-        setRiskDistribution(DEMO_RISK_DIST)
-      }
+      const distData = rawDist.map(item => ({
+        name: item._id === 'Other' ? 'Other' : (riskBucketLabels[item._id] || `Score ${item._id}`),
+        value: item.count,
+        color: item._id === 'Other' ? '#6b7280' : item._id >= 80 ? '#ef4444' : item._id >= 40 ? '#f59e0b' : '#22c55e'
+      }))
+      setRiskDistribution(distData)
 
       const rawTypes = typesRes.data.types || []
-      setTransactionTypes(rawTypes.length > 0 ? rawTypes : DEMO_TX_TYPES)
+      setTransactionTypes(rawTypes)
 
       const rawHourly = hourlyRes.data.hourly || []
-      const hasHourlyData = rawHourly.some(h => h.count > 0)
-      setHourlyActivity(hasHourlyData ? rawHourly : DEMO_HOURLY)
+      setHourlyActivity(rawHourly)
 
     } catch (error) {
       console.error('Error fetching analytics:', error)
       // Show demo data so charts are never empty
-      setTrends(DEMO_TRENDS)
-      setRiskDistribution(DEMO_RISK_DIST)
-      setTransactionTypes(DEMO_TX_TYPES)
-      setHourlyActivity(DEMO_HOURLY)
+      setTrends([])
+      setRiskDistribution([])
+      setTransactionTypes([])
+      setHourlyActivity([])
     } finally {
       setLoading(false)
     }

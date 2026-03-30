@@ -13,13 +13,18 @@ const transactionSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['transfer', 'purchase', 'withdrawal', 'bill', 'deposit', 'other'],
+    enum: ['transfer', 'purchase', 'withdrawal', 'bill', 'deposit', 'refund', 'other'],
     required: true
   },
   status: {
     type: String,
-    enum: ['safe', 'suspicious', 'fraud'],
-    default: 'safe'
+    enum: ['pending', 'completed', 'failed', 'reversed', 'safe', 'suspicious', 'fraud'],
+    default: 'pending'
+  },
+  paymentStatus: {
+    type: String,
+    enum: ['initiated', 'processing', 'completed', 'failed', 'refunded', 'cancelled'],
+    default: 'initiated'
   },
   riskScore: {
     type: Number,
@@ -66,15 +71,50 @@ const transactionSchema = new mongoose.Schema({
   reviewedAt: Date,
   notes: String,
   recipientAccount: String,
-  recipientName: String
+  recipientName: String,
+  recipientUserId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  // Receipt details
+  receiptGenerated: {
+    type: Boolean,
+    default: false
+  },
+  receiptUrl: String,
+  receiptSentTo: String,
+  // Refund/Reversal tracking
+  reversalOf: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Transaction'
+  },
+  reversalReason: String,
+  refundStatus: {
+    type: String,
+    enum: ['none', 'pending', 'completed', 'failed'],
+    default: 'none'
+  },
+  // OTP/2FA
+  otpVerified: {
+    type: Boolean,
+    default: false
+  },
+  otpVerifiedAt: Date,
+  // Account limits tracking
+  dailyLimitUsed: Number,
+  monthlyLimitUsed: Number
 }, {
   timestamps: true
 });
 
-// Index for faster queries
+// Indexes for faster queries
 transactionSchema.index({ userId: 1, timestamp: -1 });
 transactionSchema.index({ status: 1 });
+transactionSchema.index({ paymentStatus: 1 });
 transactionSchema.index({ riskScore: 1 });
 transactionSchema.index({ timestamp: -1 });
+transactionSchema.index({ amount: 1 });
+transactionSchema.index({ type: 1 });
+transactionSchema.index({ recipientAccount: 1 });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

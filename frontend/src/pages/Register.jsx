@@ -90,6 +90,16 @@ const Register = () => {
       return
     }
 
+    if (!formData.income || formData.income <= 0) {
+        setError('Annual income is mandatory')
+        return
+    }
+
+    if (!formData.initialBalance || formData.initialBalance < 1000) {
+        setError('Minimum initial deposit of ₹1,000 is required')
+        return
+    }
+
     setLoading(true)
 
     try {
@@ -366,7 +376,7 @@ const Register = () => {
 
                 <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Annual Income (INR)</label>
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Annual Income (INR) <span className="text-rose-500">*</span></label>
                     <div className="relative group">
                       <CreditCard className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-primary transition-colors" />
                       <input
@@ -376,12 +386,13 @@ const Register = () => {
                         className="input-standard pl-10 h-12"
                         placeholder="e.g. 500000"
                         required
+                        min="1"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Initial Deposit (INR)</label>
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Initial Deposit (Min ₹1,000) <span className="text-rose-500">*</span></label>
                     <div className="relative group">
                       <Shield className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-primary transition-colors" />
                       <input
@@ -389,10 +400,14 @@ const Register = () => {
                         value={formData.initialBalance}
                         onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
                         className="input-standard pl-10 h-12"
-                        placeholder="e.g. 50000"
+                        placeholder="e.g. 5000"
                         required
+                        min="1000"
                       />
                     </div>
+                    {formData.initialBalance > 0 && formData.initialBalance < 1000 && (
+                      <p className="text-[10px] text-rose-500 font-bold ml-1 italic">Minimum ₹1,000 deposit required.</p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">

@@ -15,7 +15,8 @@ import {
   Globe,
   ShieldCheck,
   TrendingUp,
-  Wallet
+  Wallet,
+  RefreshCw
 } from 'lucide-react'
 import {
   AreaChart,
@@ -46,6 +47,17 @@ const Dashboard = () => {
     kycPending: 0
   })
   const [securityData, setSecurityData] = useState({ score: 0, factors: [] })
+  const [spendingTrend, setSpendingTrend] = useState([])
+  const [isFlipped, setIsFlipped] = useState(false)
+  const [showCardModal, setShowCardModal] = useState(false)
+  const [transferData, setTransferData] = useState({
+    amount: '',
+    recipientAccount: '',
+    cvv: '',
+    transactionPin: '',
+    merchant: 'P2P Transfer'
+  })
+  const [transferStatus, setTransferStatus] = useState({ type: '', message: '' })
 
   useEffect(() => {
     fetchDashboardData()
@@ -74,19 +86,50 @@ const Dashboard = () => {
     }
   }, [socket, user?.role])
 
+  useEffect(() => {
+    if (socket) {
+      socket.on('KYC_STATUS_UPDATED', (data) => {
+        // Refresh dashboard data when KYC status changes
+        fetchDashboardData()
+        // If the user is on this page, they might want to know immediately
+        if (data.message) {
+          // You could add a toast here if available, but for now we just refresh
+          console.log('KYC Status Update:', data.message)
+        }
+      })
+
+      return () => {
+        socket.off('KYC_STATUS_UPDATED')
+      }
+    }
+  }, [socket])
+
   const fetchDashboardData = async () => {
     if (!user) return;
     try {
       const isAdmin = user.role === 'admin'
 
-      const [transactionsRes, alertsRes, summaryRes] = await Promise.all([
+      const [transactionsRes, alertsRes, summaryRes, trendsRes] = await Promise.all([
         axios.get('/api/transactions?limit=5').catch(() => ({ data: { transactions: [] } })),
         axios.get('/api/alerts?limit=5').catch(() => ({ data: { alerts: [] } })),
-        axios.get('/api/analytics/summary').catch(() => ({ data: {} }))
+        axios.get('/api/analytics/summary').catch(() => ({ data: {} })),
+        axios.get('/api/analytics/trends?days=7').catch(() => ({ data: { trends: [] } }))
       ])
 
       setRecentTransactions(transactionsRes.data.transactions || [])
       setAlerts(alertsRes.data.alerts || [])
+
+      // Process Trends
+      const rawTrends = trendsRes.data.trends || []
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+      const formattedTrends = rawTrends.map(item => ({
+        day: dayNames[new Date(item._id).getDay()],
+        amount: item.totalAmount
+      }))
+      setSpendingTrend(formattedTrends.length > 0 ? formattedTrends : [
+        { day: 'Mon', amount: 0 }, { day: 'Tue', amount: 0 }, { day: 'Wed', amount: 0 },
+        { day: 'Thu', amount: 0 }, { day: 'Fri', amount: 0 }, { day: 'Sat', amount: 0 }, { day: 'Sun', amount: 0 }
+      ])
 
       if (isAdmin) {
         const [systemStatsRes, kycRes] = await Promise.all([
@@ -124,18 +167,24 @@ const Dashboard = () => {
     }
   }
 
-  const weeklyTrendData = [
-    { day: 'Mon', amount: 4500 },
-    { day: 'Tue', amount: 5200 },
-    { day: 'Wed', amount: 3800 },
-    { day: 'Thu', amount: 6500 },
-    { day: 'Fri', amount: 4800 },
-    { day: 'Sat', amount: 3000 },
-    { day: 'Sun', amount: 2500 }
-  ]
-
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
+  }
+
+  const handleTransfer = async (e) => {
+    e.preventDefault()
+    setTransferStatus({ type: 'loading', message: 'Processing secure transfer...' })
+    try {
+      const response = await axios.post('/api/transactions', {
+        ...transferData,
+        type: 'transfer'
+      })
+      setTransferStatus({ type: 'success', message: `Successfully transferred ₹${transferData.amount} to ${recipientAccount}` })
+      setTransferData({ amount: '', recipientAccount: '', cvv: '', transactionPin: '', merchant: 'P2P Transfer' })
+      fetchDashboardData()
+    } catch (error) {
+      setTransferStatus({ type: 'error', message: error.response?.data?.error || 'Transfer failed' })
+    }
   }
 
   if (!user) return (
@@ -150,19 +199,23 @@ const Dashboard = () => {
     <Layout>
       <div className="max-w-7xl mx-auto space-y-6 lg:space-y-8 animate-fadeIn">
         {user?.status === 'pending_activation' && (
-          <div className="card-premium border-primary/20 bg-primary/5 p-8 text-center animate-in zoom-in-95 duration-500">
-            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Shield className="w-10 h-10 text-primary animate-pulse" />
+          <div className="card-premium border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:from-amber-900/10 dark:to-slate-900 p-10 text-center animate-in zoom-in-95 duration-500 shadow-xl shadow-amber-500/5">
+            <div className="w-24 h-24 bg-amber-100 dark:bg-amber-900/30 rounded-3xl flex items-center justify-center mx-auto mb-8 rotate-3 group-hover:rotate-6 transition-transform">
+              <Shield className="w-12 h-12 text-amber-600 animate-pulse" />
             </div>
-            <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-2 tracking-tight">Account Pending Activation</h2>
-            <p className="text-slate-500 dark:text-slate-400 max-w-lg mx-auto text-lg leading-relaxed">
-              Your identity verification is currently being processed by our compliance team. 
-              <strong> Your requested balance</strong> will be provisioned once your KYC is approved!
+            <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white mb-3 tracking-tight">Identity Verification Pending</h2>
+            <p className="text-slate-600 dark:text-slate-400 max-w-xl mx-auto text-lg leading-relaxed font-medium">
+              We've received your application. Our compliance team is currently reviewing your documents to ensure the highest security standards.
             </p>
-            <div className="mt-8 flex items-center justify-center gap-4">
-              <div className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 text-sm font-bold shadow-sm">
-                <Clock className="w-4 h-4 text-primary" /> Verification in Progress
+            <div className="mt-10 flex flex-col items-center gap-6">
+              <div className="flex items-center gap-3 px-6 py-3 bg-white dark:bg-slate-800 rounded-2xl border border-amber-100 dark:border-amber-800 text-sm font-bold shadow-sm text-amber-700 dark:text-amber-400">
+                <Clock className="w-5 h-5 animate-spin-slow" /> 
+                Awaiting Administrator Approval
               </div>
+              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">
+                Please wait until your verification and request is accepted. 
+                <br />Everything will activate automatically.
+              </p>
             </div>
           </div>
         )}
@@ -241,7 +294,7 @@ const Dashboard = () => {
             </div>
             <div className="h-[300px] w-full mt-4">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={weeklyTrendData}>
+                <AreaChart data={spendingTrend}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis
                     dataKey="day"
@@ -292,32 +345,93 @@ const Dashboard = () => {
                 </>
               ) : (
                 <div className="space-y-6">
-                  <div className="p-4 bg-primary/5 rounded-2xl border border-primary/20 relative overflow-hidden group">
-                    <div className="absolute -right-4 -top-4 w-24 h-24 bg-primary/5 rounded-full blur-2xl group-hover:bg-primary/10 transition-all"></div>
-                    <p className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1">Account Number</p>
-                    <h4 className="text-xl font-mono font-bold text-slate-900 dark:text-white tracking-[0.2em]">
-                      {user.bankDetails?.accountNumber?.replace(/(\d{4})/g, '$1 ').trim() || '•••• •••• ••••'}
-                    </h4>
-                    <div className="mt-4 flex justify-between items-end">
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Bank Partner</p>
-                        <p className="text-sm font-bold text-slate-700 dark:text-slate-300">{user.bankDetails?.bankName || 'FinShield Partner'}</p>
+                  {/* Premium Virtual Card */}
+                  <div 
+                    className="perspective-1000 w-full h-48 cursor-pointer group"
+                    onClick={() => setIsFlipped(!isFlipped)}
+                  >
+                    <div className={`relative w-full h-full transition-transform duration-700 preserve-3d ${isFlipped ? 'rotate-y-180' : ''}`}>
+                      {/* Front of Card */}
+                      <div className="absolute inset-0 w-full h-full rounded-2xl p-6 bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500 text-white shadow-xl backface-hidden flex flex-col justify-between overflow-hidden">
+                        <div className="absolute top-0 right-0 p-8 opacity-10">
+                          <Shield className="w-32 h-32 rotate-12" />
+                        </div>
+                        <div className="flex justify-between items-start relative z-10">
+                          <div className="flex flex-col">
+                            <span className="text-[10px] font-bold uppercase tracking-widest opacity-80">FinShield Platinum</span>
+                            <div className="flex items-center gap-1 mt-1">
+                              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                              <span className="text-xs font-bold uppercase">Dynamic Protection</span>
+                            </div>
+                          </div>
+                          <div className="w-12 h-8 bg-white/20 rounded-md backdrop-blur-md flex items-center justify-center font-bold text-[10px] italic">VISA</div>
+                        </div>
+                        
+                        <div className="relative z-10">
+                           <h4 className="text-xl font-mono font-bold tracking-[0.2em] mb-4 text-shadow-premium">
+                            {user.bankDetails?.accountNumber?.match(/.{1,4}/g)?.join(' ') || '•••• •••• •••• ••••'}
+                          </h4>
+                          <div className="flex justify-between items-end">
+                            <div>
+                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-70">Card Holder</p>
+                              <p className="text-sm font-bold tracking-tight uppercase">{user.name}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[9px] font-bold uppercase tracking-widest opacity-70">Expires</p>
+                              <p className="text-xs font-bold font-mono">{user.bankDetails?.expiryDate || 'MM/YY'}</p>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                      <Shield className="w-6 h-6 text-primary opacity-20" />
+
+                      {/* Back of Card */}
+                      <div className="absolute inset-0 w-full h-full rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 shadow-xl backface-hidden rotate-y-180 overflow-hidden">
+                        <div className="w-full h-10 bg-black mt-6"></div>
+                        <div className="p-6">
+                            <div className="flex items-center gap-4">
+                                <div className="flex-1 h-8 bg-slate-300 rounded flex items-center justify-end px-3">
+                                    <span className="text-slate-900 font-mono font-bold italic">{user.bankDetails?.cvv || '•••'}</span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-bold uppercase">CVV Security Code</span>
+                            </div>
+                            <div className="mt-8">
+                                <p className="text-[8px] text-slate-500 leading-tight">
+                                    This card is digitally protected by FinShield AI. Any unauthorized usage will trigger an immediate freeze. Do not share your CVV or Transaction PIN with anyone.
+                                </p>
+                            </div>
+                            <div className="mt-4 flex justify-between items-center opacity-30">
+                                <Shield className="w-6 h-6 text-white" />
+                                <span className="text-xs font-bold text-white italic">PLATINUM</span>
+                            </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button 
+                        onClick={() => setShowCardModal(true)}
+                        className="flex items-center justify-center gap-2 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all"
+                    >
+                        <Activity className="w-3.5 h-3.5" /> Full Details
+                    </button>
+                    <button 
+                        onClick={() => setIsFlipped(!isFlipped)}
+                        className="flex items-center justify-center gap-2 py-2.5 bg-primary/10 text-primary hover:bg-primary/20 rounded-xl text-xs font-bold transition-all"
+                    >
+                        <RefreshCw className="w-3.5 h-3.5" /> Flip Card
+                    </button>
+                  </div>
                   
-                  <div className="space-y-3">
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Security Factors</p>
-                    {securityData.factors.slice(0, 3).map((factor, i) => (
-                      <div key={i} className="flex items-center justify-between text-xs">
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Active Guard Factors</p>
+                    {securityData.factors.slice(0, 2).map((factor, i) => (
+                      <div key={i} className="flex items-center justify-between text-[11px]">
                         <div className="flex items-center gap-2">
                           <div className={`w-1.5 h-1.5 rounded-full ${factor.status === 'complete' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                           <span className="text-slate-600 dark:text-slate-400 font-medium">{factor.name}</span>
                         </div>
-                        <span className={factor.status === 'complete' ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-                          {factor.status === 'complete' ? `+${factor.impact}` : 'Pending'}
-                        </span>
+                        <span className="text-emerald-600 font-bold">Safe</span>
                       </div>
                     ))}
                   </div>
@@ -400,6 +514,152 @@ const Dashboard = () => {
           </div>
         </div>
           </>
+        )}
+        {/* Card Details Modal */}
+        {showCardModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+                <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300 border border-slate-200 dark:border-slate-800">
+                    <div className="p-8">
+                        <div className="flex justify-between items-start mb-8">
+                            <div>
+                                <h3 className="text-2xl font-bold text-slate-900 dark:text-white">FinShield Card Details</h3>
+                                <p className="text-slate-500 font-medium">Virtual Security Token for {user.name}</p>
+                            </div>
+                            <button onClick={() => setShowCardModal(false)} className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 transition-colors">✕</button>
+                        </div>
+
+                        <div className="perspective-1000 w-full h-64 mb-8">
+                            <div className={`relative w-full h-full transition-transform duration-700 preserve-3d cursor-pointer ${isFlipped ? 'rotate-y-180' : ''}`} onClick={() => setIsFlipped(!isFlipped)}>
+                                <div className="absolute inset-0 w-full h-full rounded-2xl p-8 bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500 text-white backface-hidden flex flex-col justify-between">
+                                    <h4 className="text-2xl font-mono font-bold tracking-[0.25em]">{user.bankDetails?.accountNumber?.match(/.{1,4}/g)?.join(' ') || '•••• •••• •••• ••••'}</h4>
+                                    <div className="flex justify-between items-end">
+                                        <div>
+                                            <p className="text-xs uppercase opacity-70">Card Holder</p>
+                                            <p className="text-lg font-bold">{user.name}</p>
+                                        </div>
+                                        <div className="text-right">
+                                            <p className="text-xs uppercase opacity-70">Expiry</p>
+                                            <p className="text-lg font-bold">{user.bankDetails?.expiryDate || 'MM/YY'}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="absolute inset-0 w-full h-full rounded-2xl bg-slate-900 backface-hidden rotate-y-180 p-8">
+                                    <div className="w-full h-12 bg-black -mx-8 absolute top-8"></div>
+                                    <div className="mt-20 flex justify-between items-center bg-slate-100 rounded px-4 py-2">
+                                        <span className="text-slate-400 font-mono italic">Signature not required</span>
+                                        <span className="text-slate-900 font-mono font-extrabold text-xl italic">{user.bankDetails?.cvv || '•••'}</span>
+                                    </div>
+                                    <p className="text-[10px] text-slate-500 mt-8 italic text-center">ELECTRONIC USE ONLY - PROTECTED BY FINSHIELD AI</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-4">
+                            <div className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700">
+                                <p className="text-xs font-bold text-slate-500 uppercase mb-1">Status</p>
+                                <div className="flex items-center gap-2">
+                                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                                    <span className="text-sm font-bold text-emerald-600">Digitally Verified & Active</span>
+                                </div>
+                            </div>
+                            <button 
+                                onClick={() => setIsFlipped(!isFlipped)}
+                                className="w-full btn-primary flex items-center justify-center gap-2"
+                            >
+                                <RefreshCw className="w-4 h-4" /> Flip to {isFlipped ? 'Front' : 'Back (CVV)'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        )}
+
+        {/* P2P Transfer Section */}
+        {user.role === 'user' && (
+            <div className="card-premium h-full bg-gradient-to-br from-white to-slate-50 dark:from-slate-900 dark:to-slate-950">
+                <div className="flex items-center justify-between mb-8">
+                    <div>
+                        <h3 className="text-xl font-bold text-slate-900 dark:text-white">Secure P2P Transfer</h3>
+                        <p className="text-sm text-slate-500">Send money instantly using recipient's account number</p>
+                    </div>
+                    <div className="p-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-xl">
+                        <Send className="w-6 h-6 text-indigo-600" />
+                    </div>
+                </div>
+
+                <form onSubmit={handleTransfer} className="space-y-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Recipient Account #</label>
+                            <input
+                                type="text"
+                                className="input-standard focus:ring-primary/40 font-mono"
+                                placeholder="ACC1234567890"
+                                required
+                                value={transferData.recipientAccount}
+                                onChange={(e) => setTransferData({ ...transferData, recipientAccount: e.target.value.toUpperCase() })}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Amount (INR)</label>
+                            <div className="relative">
+                                <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                <input
+                                    type="number"
+                                    className="input-standard pl-10 focus:ring-emerald-500/20"
+                                    placeholder="0.00"
+                                    required
+                                    value={transferData.amount}
+                                    onChange={(e) => setTransferData({ ...transferData, amount: e.target.value })}
+                                />
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Card CVV</label>
+                            <input
+                                type="password"
+                                maxLength={3}
+                                className="input-standard focus:ring-rose-500/20 text-center tracking-[0.3em] font-mono"
+                                placeholder="•••"
+                                required
+                                value={transferData.cvv}
+                                onChange={(e) => setTransferData({ ...transferData, cvv: e.target.value })}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Transaction PIN</label>
+                            <input
+                                type="password"
+                                maxLength={4}
+                                className="input-standard focus:ring-primary/40 text-center tracking-[0.3em] font-mono"
+                                placeholder="••••"
+                                required
+                                value={transferData.transactionPin}
+                                onChange={(e) => setTransferData({ ...transferData, transactionPin: e.target.value })}
+                            />
+                        </div>
+                    </div>
+
+                    {transferStatus.message && (
+                        <div className={`p-4 rounded-xl flex items-center gap-3 animate-in slide-in-from-top-2 ${
+                            transferStatus.type === 'success' ? 'bg-emerald-50 text-emerald-800' : 
+                            transferStatus.type === 'error' ? 'bg-rose-50 text-rose-800' : 'bg-blue-50 text-blue-800'
+                        }`}>
+                            <ShieldCheck className="w-5 h-5 flex-shrink-0" />
+                            <p className="text-sm font-bold">{transferStatus.message}</p>
+                        </div>
+                    )}
+
+                    <button 
+                        type="submit" 
+                        disabled={transferStatus.type === 'loading'}
+                        className="btn-primary w-full md:w-auto px-12 h-14 text-base flex items-center justify-center gap-3 shadow-indigo-500/20 shadow-xl"
+                    >
+                        {transferStatus.type === 'loading' ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Shield className="w-5 h-5" />}
+                        Execute Secure Transfer
+                    </button>
+                </form>
+            </div>
         )}
       </div>
     </Layout>

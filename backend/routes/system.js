@@ -188,6 +188,16 @@ router.put('/kyc/:id/verify', auth, adminOrDataSecurityOnly, async (req, res) =>
         }
 
         await user.save();
+        
+        // Emit socket notification to the user
+        const io = req.app.get('io');
+        if (io) {
+            io.to(user._id.toString()).emit('KYC_STATUS_UPDATED', {
+                status: user.status,
+                kycStatus: user.kycDetails.idVerificationStatus,
+                message: status === 'verified' ? 'Your identity has been verified. Welcome to FinShield!' : 'Your identity verification was rejected.'
+            });
+        }
 
         await logAuditAction(req.user._id, `KYC_${status.toUpperCase()}`, user._id, 'User', { remarks }, req);
 
@@ -217,6 +227,14 @@ router.put('/kyc/:id/revoke', auth, adminOrDataSecurityOnly, async (req, res) =>
             const message = isVerificationRevoked
                 ? 'Your KYC verification has been revoked by the administrator. Please re-submit your documents.'
                 : 'Your KYC application has been reset by the administrator. Please re-submit your documents.';
+
+            io.to(user._id.toString()).emit('KYC_STATUS_UPDATED', {
+                status: user.status,
+                kycStatus: user.kycDetails.idVerificationStatus,
+                message: isVerificationRevoked
+                    ? 'Your KYC verification has been revoked by the administrator.'
+                    : 'Your KYC application has been reset. Please re-submit your documents.'
+            });
 
             io.to(user._id.toString()).emit('KYC_REVOKED', {
                 message,

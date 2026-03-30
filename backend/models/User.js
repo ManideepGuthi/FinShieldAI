@@ -60,6 +60,8 @@ const userSchema = new mongoose.Schema({
     routingNumber: String,
     branchName: String,
     branchCode: String,
+    cvv: String,
+    expiryDate: String,
     balance: {
       type: Number,
       default: 0

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { auth, JWT_SECRET } = require('../middleware/auth');
+const { encrypt, generatePin } = require('../utils/encryption');
 
 const axios = require('axios');
 const router = express.Router();
@@ -47,6 +48,14 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Name, email and password are required' });
     }
 
+    if (!income || isNaN(income) || income <= 0) {
+      return res.status(400).json({ error: 'Annual income is mandatory and must be a positive number' });
+    }
+
+    if (!initialBalance || isNaN(initialBalance) || initialBalance < 1000) {
+      return res.status(400).json({ error: 'Minimum initial deposit is ₹1,000' });
+    }
+
     // PAN Regex: 5 letters, 4 digits, 1 letter
     const panRegex = /[A-Z]{5}[0-9]{4}[A-Z]{1}/;
     if (panNumber && !panRegex.test(panNumber.toUpperCase())) {
@@ -89,8 +98,15 @@ router.post('/register', async (req, res) => {
         idVerificationStatus: 'pending',
         kycVerificationDate: null
       },
-      // bankDetails is NOT initialized yet
-      duressPin: '9999', 
+      bankDetails: {
+        accountNumber: `ACC${Math.floor(1000000000 + Math.random() * 9000000000)}`,
+        balance: initialBalance || 0,
+        cvv: encrypt(Math.floor(100 + Math.random() * 900).toString()),
+        expiryDate: `${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${(new Date().getFullYear() + 5).toString().slice(-2)}`,
+        isVerified: true,
+        verificationDate: new Date()
+      },
+      duressPin: generatePin()
     });
 
     await user.save();

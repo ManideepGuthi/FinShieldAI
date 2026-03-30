@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import axios from 'axios'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -14,13 +14,15 @@ import {
   Wallet,
   Globe,
   Smartphone,
-  IndianRupee
+  IndianRupee,
+  Info
 } from 'lucide-react'
 import LoadingSpinner from './LoadingSpinner'
+import ReceiptModal from './ReceiptModal'
 
 const PaymentModal = ({ onClose, onSuccess }) => {
   const { user, geoData } = useAuth()
-  const [step, setStep] = useState(1) // 1: Details, 2: Confirm, 2.5: PIN, 3: Processing
+  const [step, setStep] = useState(1) // 1: Details, 2: Confirm, 2.5: PIN, 3: Processing, 4: Success
   const [amount, setAmount] = useState('')
   const [type, setType] = useState('transfer')
   const [merchant, setMerchant] = useState('')
@@ -32,9 +34,80 @@ const PaymentModal = ({ onClose, onSuccess }) => {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [resultTransaction, setResultTransaction] = useState(null)
+  
+  // Limit tracking
+  const [currentLimits, setCurrentLimits] = useState({
+    dailyTransferRemaining: 0,
+    dailyWithdrawalRemaining: 0,
+    monthlyRemaining: 0
+  })
+  const [recipientInfo, setRecipientInfo] = useState(null)
+  const [showReceiptModal, setShowReceiptModal] = useState(false)
 
-  const handleNext = (e) => {
+  // Fetch account limits on component mount
+  useEffect(() => {
+    const fetchLimits = async () => {
+      try {
+        const response = await axios.get('/api/transactions/limits/current')
+        
+        // Backend returns { limits: { dailyWithdrawal: { remaining }, dailyTransfer: { remaining }, ... } }
+        // Transform to frontend format
+        const limitsData = response.data.limits || response.data
+        
+        if (limitsData) {
+          setCurrentLimits({
+            dailyTransferRemaining: limitsData.dailyTransfer?.remaining || 50000,
+            dailyWithdrawalRemaining: limitsData.dailyWithdrawal?.remaining || 10000,
+            monthlyRemaining: limitsData.monthly?.remaining || 500000
+          })
+        }
+      } catch (err) {
+        console.error('Failed to fetch limits:', err)
+        // Fallback to default limits on error
+        setCurrentLimits({
+          dailyTransferRemaining: 50000,
+          dailyWithdrawalRemaining: 10000,
+          monthlyRemaining: 500000
+        })
+      }
+    }
+    fetchLimits()
+  }, [])
+
+  // Validate recipient account on blur
+  const handleAccountNumberBlur = async () => {
+    if (!accountNumber.trim() || accountNumber.length < 8) {
+      setRecipientInfo(null)
+      return
+    }
+
+    try {
+      const response = await axios.get(`/api/transactions/recipient/${accountNumber}`)
+      
+      // Backend returns { recipient: { ... } }, extract the recipient object
+      const recipientData = response.data.recipient || response.data
+      
+      if (recipientData) {
+        setRecipientInfo(recipientData)
+        setMerchant(recipientData.name)
+        setError('')
+      }
+    } catch (err) {
+      // Gracefully handle errors
+      if (err.response?.status === 404) {
+        setError('Recipient account not found')
+      } else if (err.response?.status === 400) {
+        setError('Cannot transfer to your own account')
+      } else {
+        setError('Unable to verify recipient account')
+      }
+      setRecipientInfo(null)
+    }
+  }
+
+  const handleNext = async (e) => {
     e.preventDefault()
+    
     if (!amount || parseFloat(amount) <= 0) {
       setError('Please enter a valid amount')
       return
@@ -47,7 +120,6 @@ const PaymentModal = ({ onClose, onSuccess }) => {
       setError('Recipient account number is required')
       return
     }
-    setError('')
 
     // Check if user is restricted from payments
     if (user?.security?.pinLockedUntil && new Date(user.security.pinLockedUntil) > new Date()) {
@@ -55,6 +127,32 @@ const PaymentModal = ({ onClose, onSuccess }) => {
       return
     }
 
+    // Check account status
+    if (user?.status !== 'active') {
+      setError(`Account is ${user?.status}. Please complete verification first.`)
+      return
+    }
+
+    // Check limits
+    const txAmount = parseFloat(amount)
+    if (currentLimits) {
+      if (type === 'withdrawal' && txAmount > currentLimits.dailyWithdrawalRemaining) {
+        setError(`Daily withdrawal limit exceeded. Remaining: ₹${currentLimits.dailyWithdrawalRemaining.toLocaleString('en-IN')}`)
+        return
+      }
+      if (type === 'transfer' && txAmount > currentLimits.dailyTransferRemaining) {
+        setError(`Daily transfer limit exceeded. Remaining: ₹${currentLimits.dailyTransferRemaining.toLocaleString('en-IN')}`)
+        return
+      }
+    }
+
+    // Validate recipient
+    if (!recipientInfo && type === 'transfer') {
+      setError('Please verify the recipient account first')
+      return
+    }
+
+    setError('')
     setStep(2)
   }
 
@@ -79,7 +177,7 @@ const PaymentModal = ({ onClose, onSuccess }) => {
 
     setLoading(true)
     setError('')
-    setStep(3)
+    setStep(4)
 
     try {
       const response = await axios.post('/api/transactions', {
@@ -88,28 +186,45 @@ const PaymentModal = ({ onClose, onSuccess }) => {
         merchant,
         recipientName: merchant,
         recipientAccount: accountNumber,
+        recipientUserId: recipientInfo?.userId,
         transactionPin,
         location: `${geoData.city}${geoData.coords ? ` (${geoData.coords.lat.toFixed(2)}, ${geoData.coords.lon.toFixed(2)})` : ''}`,
         device: geoData.ip
       })
 
-      setResultTransaction(response.data.transaction)
+      const transaction = response.data.transaction
+      setResultTransaction(transaction)
 
-      // Simulate processing time for UX
-      setTimeout(() => {
-        setSuccess(true)
-        setTimeout(() => {
-          if (typeof onSuccess === 'function') {
-            onSuccess()
-          }
-        }, 2500)
-      }, 2000)
-
+      // Mark transaction as complete and show success
+      await markTransactionComplete(transaction)
     } catch (err) {
       setStep(2)
-      setError(err.response?.data?.error || 'Failed to process payment')
+      const errorMsg = err.response?.data?.error || 'Failed to process payment'
+      
+      // Handle rich error details
+      if (err.response?.data?.pinLocked) {
+        setError(`Account locked. Remaining: ${err.response.data.remaining}`)
+      } else if (err.response?.data?.limitExceeded) {
+        setError(`Limit exceeded. Remaining: ₹${err.response.data.remaining}`)
+      } else {
+        setError(errorMsg)
+      }
       setLoading(false)
     }
+  }
+
+  const markTransactionComplete = async (transaction) => {
+    // Simulate processing time
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    setStep(4)
+    setSuccess(true)
+    
+    // Redirect after 2.5 seconds
+    setTimeout(() => {
+      if (typeof onSuccess === 'function') {
+        onSuccess()
+      }
+    }, 2500)
   }
 
   const getStepIcon = (t) => {
@@ -131,10 +246,10 @@ const PaymentModal = ({ onClose, onSuccess }) => {
           <div className="flex items-center justify-between mb-2">
             <div>
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                {step === 3 && success ? 'Payment Successful' : step === 3 ? 'Processing...' : 'Make Payment'}
+                {step === 4 && success ? 'Payment Successful' : step === 3 ? 'Processing...' : step === 2.5 ? 'Enter PIN' : 'Make Payment'}
               </h2>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                {step === 1 ? 'Enter payment details' : step === 2 ? 'Review and confirm' : 'Securing your transaction...'}
+                {step === 1 ? 'Enter payment details' : step === 2 ? 'Review and confirm' : step === 2.5 ? 'Verify your transaction' : 'Securing your transaction...'}
               </p>
             </div>
             {!loading && (
@@ -151,13 +266,14 @@ const PaymentModal = ({ onClose, onSuccess }) => {
           <div className="flex gap-2 mt-6">
             <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${step >= 1 ? 'bg-primary-500' : 'bg-gray-100 dark:bg-gray-800'}`}></div>
             <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${step >= 2 ? 'bg-primary-500' : 'bg-gray-100 dark:bg-gray-800'}`}></div>
-            <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${step === 3 ? 'bg-primary-500' : 'bg-gray-100 dark:bg-gray-800'}`}></div>
+            <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${step >= 3 ? 'bg-primary-500' : 'bg-gray-100 dark:bg-gray-800'}`}></div>
+            <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${step >= 4 ? 'bg-primary-500' : 'bg-gray-100 dark:bg-gray-800'}`}></div>
           </div>
         </div>
 
         {/* Body */}
         <div className="px-8 pb-8 pt-2">
-          {step === 3 ? (
+          {step === 4 ? (
             <div className="py-12 flex flex-col items-center justify-center space-y-6">
               {success ? (
                 <div className="animate-in zoom-in duration-500 flex flex-col items-center">
@@ -170,13 +286,22 @@ const PaymentModal = ({ onClose, onSuccess }) => {
                   <div className="mt-8 grid grid-cols-2 gap-4 w-full max-w-sm">
                     <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl text-center">
                       <p className="text-[10px] uppercase font-bold text-gray-400 mb-1 tracking-wider">Status</p>
-                      <p className="text-sm font-semibold text-green-600 capitalize">{resultTransaction?.status || 'safe'}</p>
+                      <p className="text-sm font-semibold text-green-600 capitalize">{resultTransaction?.paymentStatus || 'completed'}</p>
                     </div>
                     <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-xl text-center">
                       <p className="text-[10px] uppercase font-bold text-gray-400 mb-1 tracking-wider">Risk Score</p>
                       <p className="text-sm font-semibold text-gray-900 dark:text-white">{resultTransaction?.riskScore || 0}%</p>
                     </div>
                   </div>
+
+                  {/* Receipt Button */}
+                  <button
+                    onClick={() => setShowReceiptModal(true)}
+                    className="mt-6 px-6 py-2 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 rounded-lg text-sm font-medium hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors"
+                  >
+                    📋 View Receipt
+                  </button>
+
                   <p className="mt-8 text-xs text-gray-400 italic">Redirecting to dashboard...</p>
                 </div>
               ) : (
@@ -191,6 +316,19 @@ const PaymentModal = ({ onClose, onSuccess }) => {
                   </div>
                 </div>
               )}
+            </div>
+          ) : step === 3 ? (
+            <div className="py-12 flex flex-col items-center justify-center space-y-6">
+              <div className="flex flex-col items-center space-y-6">
+                <div className="relative">
+                  <div className="w-20 h-20 border-4 border-primary-500/20 border-t-primary-500 rounded-full animate-spin"></div>
+                  <ShieldCheck className="w-8 h-8 text-primary-500 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+                </div>
+                <div className="text-center">
+                  <p className="text-lg font-medium text-gray-900 dark:text-white">Processing Payment</p>
+                  <p className="text-sm text-gray-500">Please wait while we secure your transaction...</p>
+                </div>
+              </div>
             </div>
           ) : step === 1 ? (
             <form onSubmit={handleNext} className="space-y-6">
@@ -293,12 +431,34 @@ const PaymentModal = ({ onClose, onSuccess }) => {
                     type="text"
                     value={accountNumber}
                     onChange={(e) => setAccountNumber(e.target.value)}
+                    onBlur={handleAccountNumberBlur}
                     className="w-full pl-9 pr-4 py-3 bg-gray-50 dark:bg-gray-800 border-none rounded-xl focus:ring-2 focus:ring-primary-500 text-gray-900 dark:text-white font-medium"
                     placeholder="e.g. 1234567890"
                     required
                   />
                 </div>
+                {recipientInfo && (
+                  <div className="mt-2 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/50 rounded-lg text-sm text-green-700 dark:text-green-400">
+                    ✓ Recipient verified: {recipientInfo.name}
+                  </div>
+                )}
               </div>
+
+              {/* Limits Display */}
+              {currentLimits.dailyTransferRemaining > 0 || currentLimits.dailyWithdrawalRemaining > 0 ? (
+                <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-900/50">
+                  <div className="flex items-start gap-3 mb-3">
+                    <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 mt-1 flex-shrink-0" />
+                    <div className="text-sm text-blue-700 dark:text-blue-400">
+                      <p className="font-semibold mb-2">Daily Limits</p>
+                      <div className="space-y-1 text-xs">
+                        <p>Transfer: ₹{currentLimits.dailyTransferRemaining?.toLocaleString('en-IN') || '0'} remaining</p>
+                        <p>Withdrawal: ₹{currentLimits.dailyWithdrawalRemaining?.toLocaleString('en-IN') || '0'} remaining</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               <div className="flex gap-4 pt-4">
                 <button
@@ -439,9 +599,20 @@ const PaymentModal = ({ onClose, onSuccess }) => {
             </div>
           ) : null}
         </div>
+
+        {/* Receipt Modal Overlay */}
+        {showReceiptModal && resultTransaction && (
+          <ReceiptModal
+            transaction={resultTransaction}
+            recipient={recipientInfo}
+            onClose={() => setShowReceiptModal(false)}
+            onEmail={() => axios.post(`/api/transactions/${resultTransaction.id}/receipt/send`)}
+          />
+        )}
       </div>
     </div>
   )
 }
 
 export default PaymentModal
+
