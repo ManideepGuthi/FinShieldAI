@@ -329,6 +329,7 @@ router.post('/', auth, async (req, res) => {
       reasons = ['Silent Duress Signal Triggered'];
     }
 
+    // ✅ ONLY CREATE AND DEDUCT BALANCE AFTER ALL VALIDATIONS PASS
     const transaction = new Transaction({
       userId,
       amount,
@@ -353,12 +354,13 @@ router.post('/', auth, async (req, res) => {
 
     await transaction.save();
 
-    // 3. Update User's balance and limits
+    // 3. Update User's balance and limits (NOW AFTER ALL VALIDATIONS)
     if (!user.accountLimits) {
       user.accountLimits = { currentDailyUsage: 0 };
     }
 
     user.bankDetails.balance -= amount;
+    user.accountLimits.currentMonthlyUsage = (user.accountLimits.currentMonthlyUsage || 0) + amount;
     user.accountLimits.currentDailyUsage += amount;
     await user.save();
 
@@ -393,6 +395,99 @@ router.post('/', auth, async (req, res) => {
   } catch (error) {
     console.error('Create transaction error:', error);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// 💰 DEPOSIT / ADD BALANCE ENDPOINT
+router.post('/deposit', auth, async (req, res) => {
+  try {
+    const { amount, paymentMethod = 'bank_transfer' } = req.body;
+    const userId = req.user._id;
+
+    // Validation: amount check
+    if (!amount || isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Invalid amount. Must be greater than 0.' });
+    }
+
+    const depositAmount = parseFloat(amount);
+
+    // Check min deposit
+    if (depositAmount < 100) {
+      return res.status(400).json({ 
+        error: 'Minimum deposit amount is ₹100',
+        minimumAmount: 100
+      });
+    }
+
+    // Check max deposit
+    if (depositAmount > 100000) {
+      return res.status(400).json({ 
+        error: 'Maximum deposit amount is ₹100,000',
+        maximumAmount: 100000
+      });
+    }
+
+    // Get user
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Ensure bankDetails exists
+    if (!user.bankDetails) {
+      user.bankDetails = { balance: 0, accountNumber: '', ifscCode: '' };
+    }
+
+    // Create deposit transaction
+    const transaction = new Transaction({
+      userId,
+      amount: depositAmount,
+      type: 'deposit',
+      paymentMethod,
+      status: 'safe',
+      riskScore: 0,
+      merchant: { name: 'Wallet Top-up' },
+      location: {
+        city: user.location?.city || 'Unknown',
+        country: 'IN',
+        ip: req.ip
+      },
+      device: {
+        os: 'web',
+        browser: req.headers['user-agent']
+      },
+      reasons: ['Deposit via wallet top-up'],
+      isFlagged: false,
+      paymentStatus: 'completed'
+    });
+
+    await transaction.save();
+
+    // ✅ ADD FUNDS TO BALANCE
+    user.bankDetails.balance += depositAmount;
+    await user.save();
+
+    // Emit real-time transaction update
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('new-transaction', transaction);
+      io.emit('balance-updated', { 
+        userId, 
+        newBalance: user.bankDetails.balance,
+        transactionId: transaction._id
+      });
+    }
+
+    // Return success with updated balance
+    res.status(201).json({
+      success: true,
+      transaction,
+      newBalance: user.bankDetails.balance,
+      message: `Successfully deposited ₹${depositAmount.toLocaleString('en-IN')} to your wallet`
+    });
+  } catch (error) {
+    console.error('Deposit error:', error);
+    res.status(500).json({ error: 'Server error during deposit' });
   }
 });
 

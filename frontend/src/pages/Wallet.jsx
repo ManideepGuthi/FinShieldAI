@@ -3,12 +3,14 @@ import Layout from '../components/Layout'
 import axios from 'axios'
 import { CreditCard, TrendingUp, TrendingDown, Send, Plus, Eye, EyeOff } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
+import DepositModal from '../components/DepositModal'
 import TransactionAnalytics from '../components/TransactionAnalytics'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 
 const Wallet = () => {
-  const [balance, setBalance] = useState(50000)
+  const [balance, setBalance] = useState(0)
   const [showBalance, setShowBalance] = useState(true)
+  const [showDepositModal, setShowDepositModal] = useState(false)
   const [cardStats, setCardStats] = useState({
     income: 0,
     expense: 0,
@@ -29,39 +31,42 @@ const Wallet = () => {
         axios.get('/api/analytics/wallet/stats'),
         axios.get('/api/transactions?limit=10')
       ])
-      setBalance(balanceRes.data.balance)
-      setCardStats(statsRes.data)
-      setRecentTransactions(transRes.data.transactions)
+      setBalance(balanceRes.data.balance || 0)
+      setCardStats(statsRes.data || { income: 0, expense: 0, transfers: 0, savings: 0 })
+      setRecentTransactions(transRes.data.transactions || [])
     } catch (error) {
       console.error('Error fetching wallet data:', error)
-      // Demo data
-      setBalance(50000)
+      // Don't use demo data - show empty state instead
+      setBalance(0)
       setCardStats({
-        income: 85000,
-        expense: 32000,
-        transfers: 21000,
-        savings: 22000
+        income: 0,
+        expense: 0,
+        transfers: 0,
+        savings: 0
       })
-      setRecentTransactions([
-        { id: '1', amount: 2500, type: 'income', description: 'Salary', date: '2024-01-15' },
-        { id: '2', amount: 150, type: 'expense', description: 'Grocery Store', date: '2024-01-14' },
-        { id: '3', amount: 500, type: 'transfer', description: 'Sent to John', date: '2024-01-13' },
-        { id: '4', amount: 300, type: 'expense', description: 'Restaurant', date: '2024-01-12' },
-        { id: '5', amount: 1000, type: 'income', description: 'Freelance Project', date: '2024-01-11' }
-      ])
+      setRecentTransactions([])
     } finally {
       setLoading(false)
     }
   }
 
+  const handleDepositSuccess = (newBalance) => {
+    setBalance(newBalance)
+    fetchWalletData() // Refresh all data
+  }
+
   const getTransactionIcon = (type) => {
     switch (type) {
       case 'income':
+      case 'deposit':
         return '📥'
       case 'expense':
+      case 'purchase':
         return '📤'
       case 'transfer':
         return '🔄'
+      case 'withdrawal':
+        return '💸'
       default:
         return '💳'
     }
@@ -70,16 +75,18 @@ const Wallet = () => {
   const getTransactionColor = (type) => {
     switch (type) {
       case 'income':
+      case 'deposit':
         return 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20'
       case 'expense':
+      case 'purchase':
         return 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20'
       case 'transfer':
+      case 'withdrawal':
         return 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20'
       default:
         return 'text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-900/20'
     }
   }
-
   if (loading) {
     return (
       <Layout>
@@ -104,7 +111,10 @@ const Wallet = () => {
               <Send className="w-4 h-4" />
               Send Money
             </button>
-            <button className="flex items-center gap-2 px-4 py-2 bg-success-600 text-white rounded-lg hover:bg-success-700 transition-colors">
+            <button 
+              onClick={() => setShowDepositModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+            >
               <Plus className="w-4 h-4" />
               Add Money
             </button>
@@ -216,40 +226,64 @@ const Wallet = () => {
         {/* Recent Transactions */}
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Recent Transactions</h3>
-          <div className="space-y-3">
-            {recentTransactions.map((transaction) => (
-              <div
-                key={transaction._id || transaction.id}
-                className={`flex items-center justify-between p-4 rounded-lg ${getTransactionColor(transaction.type)}`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-2xl">{getTransactionIcon(transaction.type)}</span>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {transaction.description || transaction.merchant?.name || transaction.type || 'Transaction'}
-                    </p>
-                    <p className="text-xs text-gray-600 dark:text-gray-400">
-                      {transaction.date
-                        ? transaction.date
-                        : new Date(transaction.timestamp || transaction.createdAt).toLocaleDateString('en-IN')}
-                    </p>
-                  </div>
-                </div>
-                <p className={`text-lg font-bold ${transaction.type === 'income' || transaction.type === 'deposit' ? 'text-green-600 dark:text-green-400' :
-                  transaction.type === 'expense' || transaction.type === 'purchase' || transaction.type === 'bill' ? 'text-red-600 dark:text-red-400' :
-                    'text-blue-600 dark:text-blue-400'
-                  }`}>
-                  {transaction.type === 'income' || transaction.type === 'deposit' ? '+' : '-'}₹{transaction.amount.toLocaleString('en-IN')}
-                </p>
+          {recentTransactions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <div className="w-16 h-16 bg-gray-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
+                <CreditCard className="w-8 h-8 text-gray-400" />
               </div>
-            ))}
-          </div>
+              <p className="text-gray-600 dark:text-gray-400 font-medium">No transactions yet</p>
+              <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Your transactions will appear here</p>
+              <button 
+                onClick={() => setShowDepositModal(true)}
+                className="mt-4 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors text-sm font-medium"
+              >
+                Add Balance to Get Started
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {recentTransactions.map((transaction) => (
+                <div
+                  key={transaction._id || transaction.id}
+                  className={`flex items-center justify-between p-4 rounded-lg ${getTransactionColor(transaction.type)}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-2xl">{getTransactionIcon(transaction.type)}</span>
+                    <div>
+                      <p className="font-medium text-gray-900 dark:text-white">
+                        {transaction.description || transaction.merchant?.name || transaction.type || 'Transaction'}
+                      </p>
+                      <p className="text-xs text-gray-600 dark:text-gray-400">
+                        {transaction.date
+                          ? transaction.date
+                          : new Date(transaction.timestamp || transaction.createdAt).toLocaleDateString('en-IN')}
+                      </p>
+                    </div>
+                  </div>
+                  <p className={`text-lg font-bold ${transaction.type === 'income' || transaction.type === 'deposit' ? 'text-green-600 dark:text-green-400' :
+                    transaction.type === 'expense' || transaction.type === 'purchase' || transaction.type === 'bill' ? 'text-red-600 dark:text-red-400' :
+                      'text-blue-600 dark:text-blue-400'
+                    }`}>
+                    {transaction.type === 'income' || transaction.type === 'deposit' ? '+' : '-'}₹{transaction.amount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Transaction Analytics */}
         <div className="mt-8">
           <TransactionAnalytics />
         </div>
+
+        {/* Deposit Modal */}
+        {showDepositModal && (
+          <DepositModal
+            onClose={() => setShowDepositModal(false)}
+            onSuccess={handleDepositSuccess}
+          />
+        )}
       </div>
     </Layout>
   )
