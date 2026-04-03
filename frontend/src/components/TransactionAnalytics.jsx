@@ -14,23 +14,8 @@ import {
   Legend
 } from 'recharts'
 
-const DEMO_TIMELINE = [
-  { date: 'Mon', amount: 25000, count: 12, safe: 11, fraud: 1 },
-  { date: 'Tue', amount: 32000, count: 15, safe: 14, fraud: 1 },
-  { date: 'Wed', amount: 18000, count: 8, safe: 8, fraud: 0 },
-  { date: 'Thu', amount: 41000, count: 18, safe: 17, fraud: 1 },
-  { date: 'Fri', amount: 29000, count: 14, safe: 13, fraud: 1 },
-  { date: 'Sat', amount: 15000, count: 7, safe: 7, fraud: 0 },
-  { date: 'Sun', amount: 12000, count: 5, safe: 5, fraud: 0 }
-]
-
-const DEMO_CATEGORIES = [
-  { name: 'Transfer', value: 85000, transactions: 32 },
-  { name: 'Purchase', value: 52000, transactions: 28 },
-  { name: 'Withdrawal', value: 38000, transactions: 16 },
-  { name: 'Bill Pay', value: 21000, transactions: 9 },
-  { name: 'Deposit', value: 16000, transactions: 5 }
-]
+const EMPTY_TIMELINE = []
+const EMPTY_CATEGORIES = []
 
 const formatDateKey = (dateStr) => {
   if (!dateStr) return ''
@@ -44,8 +29,8 @@ const formatDateKey = (dateStr) => {
 
 const TransactionAnalytics = () => {
   const [timeRange, setTimeRange] = useState('week')
-  const [analyticsData, setAnalyticsData] = useState(DEMO_TIMELINE)
-  const [categoryData, setCategoryData] = useState(DEMO_CATEGORIES)
+  const [analyticsData, setAnalyticsData] = useState(EMPTY_TIMELINE)
+  const [categoryData, setCategoryData] = useState(EMPTY_CATEGORIES)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => { fetchAnalytics() }, [timeRange])
@@ -56,11 +41,11 @@ const TransactionAnalytics = () => {
       const res = await axios.get(`/api/analytics/transactions?range=${timeRange}`)
       const timeline = res.data.timeline || []
       const byCategory = res.data.byCategory || []
-      setAnalyticsData(timeline.length > 0 ? timeline : DEMO_TIMELINE)
-      setCategoryData(byCategory.length > 0 ? byCategory : DEMO_CATEGORIES)
+      setAnalyticsData(timeline)
+      setCategoryData(byCategory)
     } catch {
-      setAnalyticsData(DEMO_TIMELINE)
-      setCategoryData(DEMO_CATEGORIES)
+      setAnalyticsData(EMPTY_TIMELINE)
+      setCategoryData(EMPTY_CATEGORIES)
     } finally {
       setLoading(false)
     }
@@ -129,9 +114,15 @@ const TransactionAnalytics = () => {
             {loading ? 'Loading…' : 'Live Data'}
           </span>
         </div>
-        <div className="h-[300px] w-full">
+        <div className="h-[300px] w-full relative">
+          {analyticsData.length === 0 && !loading && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-50/50 dark:bg-slate-900/50 backdrop-blur-[1px] rounded-xl">
+              <Activity className="w-10 h-10 text-slate-300 mb-2" />
+              <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">No activity in this period</p>
+            </div>
+          )}
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={analyticsData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+            <AreaChart data={analyticsData.length > 0 ? analyticsData : [{date: 'No Data', amount: 0}]} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="colorAmount" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#6366f1" stopOpacity={0.2} />
@@ -177,9 +168,14 @@ const TransactionAnalytics = () => {
 
         <div className="card-premium">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-6 uppercase tracking-wider">Activity Distribution</h4>
-          <div className="h-[250px] w-full">
+          <div className="h-[250px] w-full relative">
+            {analyticsData.length === 0 && !loading && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-50/50 dark:bg-slate-900/50 backdrop-blur-[1px] rounded-xl">
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">No Data Points</p>
+              </div>
+            )}
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analyticsData} margin={{ top: 5, right: 10, left: 0, bottom: 20 }}>
+              <BarChart data={analyticsData.length > 0 ? analyticsData : []} margin={{ top: 5, right: 10, left: 0, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                 <XAxis
                   dataKey="date"

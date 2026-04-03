@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import LoadingSpinner from './LoadingSpinner'
 import PaymentModal from './PaymentModal'
+import ChatBot from './ChatBot'
 import { useSocket } from '../context/SocketContext'
 
 const Layout = ({ children }) => {
@@ -61,6 +62,7 @@ const Layout = ({ children }) => {
     { path: '/transactions', label: 'Transactions', icon: Receipt, roles: ['user', 'analyst', 'admin'] },
     { path: '/alerts', label: 'Alerts', icon: AlertTriangle, roles: ['user', 'analyst', 'admin'] },
     { path: '/analytics', label: 'Analytics', icon: BarChart3, roles: ['analyst', 'admin'] },
+    { path: '/support', label: 'Support', icon: Globe, roles: ['user', 'analyst', 'admin'] },
     { path: '/profile', label: 'Profile', icon: User, roles: ['user', 'analyst', 'admin'] }
   ]
 
@@ -242,11 +244,11 @@ const Layout = ({ children }) => {
           onClose={() => setShowPaymentModal(false)}
           onSuccess={() => {
             setShowPaymentModal(false)
-            // Refresh page to ensure all balances/lists are updated after transfer
             window.location.reload()
           }}
         />
       )}
+      <ChatBot />
     </div>
   )
 }

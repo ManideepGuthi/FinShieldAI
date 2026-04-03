@@ -274,14 +274,13 @@ router.post('/', auth, async (req, res) => {
     try {
       // Calculate behavioral profile multiplier
       let profileMultiplier = 1.0;
-      // Ensure user.income and spendingProfile are available, otherwise default
-      if (user.spendingProfile && user.income) {
-        if (user.spendingProfile === 'low' && amount > (user.income / 12) * 0.3) {
-          // Low spender making a purchase > 30% of monthly income
-          profileMultiplier = 1.6;
-        } else if (user.spendingProfile === 'medium' && amount > (user.income / 12) * 0.6) {
-          profileMultiplier = 1.3;
-        }
+      const userIncome = Number(user.income) || 300000; // Default fallback for calculation
+      const userProfile = user.spendingProfile || 'medium';
+
+      if (userProfile === 'low' && amount > (userIncome / 12) * 0.3) {
+        profileMultiplier = 1.6;
+      } else if (userProfile === 'medium' && amount > (userIncome / 12) * 0.6) {
+        profileMultiplier = 1.3;
       }
 
       const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
@@ -378,17 +377,17 @@ router.post('/', auth, async (req, res) => {
       });
       await alert.save();
 
-      // Emit real-time alert via Socket.io
+      // Emit real-time alert via Socket.io - PRIVATE ROOM
       const io = req.app.get('io');
       if (io) {
-        io.emit('new-alert', { alert, transaction });
+        io.to(userId.toString()).emit('new-alert', { alert, transaction });
       }
     }
 
-    // Emit new transaction via Socket.io
+    // Emit new transaction via Socket.io - PRIVATE ROOM
     const io = req.app.get('io');
     if (io) {
-      io.emit('new-transaction', transaction);
+      io.to(userId.toString()).emit('new-transaction', transaction);
     }
 
     res.status(201).json({ transaction });
@@ -505,24 +504,25 @@ router.post('/deposit', auth, async (req, res) => {
 
       // Call AI Model for predictive analysis
       try {
-        const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
+        const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/verify-deposit', {
           amount: depositAmount,
-          avg_transaction: avgTransaction,
-          deposits_7d: depositsInPast7Days,
-          total_deposited_7d: totalDeposited7D,
-          user_income: user.income,
-          spending_profile: user.spendingProfile
+          annual_income: user.income || 0,
+          spending_profile: user.spendingProfile || 'medium'
         });
 
         if (aiResponse.data.success) {
-          riskScore = Math.max(riskScore, aiResponse.data.risk_score || 0);
-          if (aiResponse.data.reasons) {
-            reasons = [...new Set([...reasons, ...aiResponse.data.reasons])]; // Remove duplicates
-          }
+          riskScore = aiResponse.data.risk_score;
+          status = aiResponse.data.status;
+          reasons = aiResponse.data.reasons;
         }
       } catch (aiErr) {
         console.error('AI Model error (using fallback):', aiErr.message);
-        // Continue with fallback scoring
+        // Minimal fallback logic if AI is down
+        if (depositAmount > 50000) {
+          riskScore = 50;
+          status = 'suspicious';
+          reasons = ['Large deposit (AI Offline Fallback)'];
+        }
       }
 
       // Determine status and approval requirement
@@ -608,11 +608,11 @@ router.post('/deposit', auth, async (req, res) => {
     user.bankDetails.balance += depositAmount;
     await user.save();
 
-    // Emit real-time transaction update
+    // Emit real-time transaction update - PRIVATE ROOM
     const io = req.app.get('io');
     if (io) {
-      io.emit('new-transaction', transaction);
-      io.emit('balance-updated', { 
+      io.to(userId.toString()).emit('new-transaction', transaction);
+      io.to(userId.toString()).emit('balance-updated', { 
         userId, 
         newBalance: user.bankDetails.balance,
         transactionId: transaction._id

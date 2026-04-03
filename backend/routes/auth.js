@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Alert = require('../models/Alert');
 const { auth, JWT_SECRET } = require('../middleware/auth');
 const { encrypt, generatePin } = require('../utils/encryption');
 
@@ -40,7 +41,8 @@ router.post('/register', async (req, res) => {
       name, email, password,
       phone, address, city, country, dob, gender,
       panNumber, aadharNumber, idPhoto,
-      income, spendingProfile, initialBalance
+      income, spendingProfile, initialBalance,
+      occupation, employerName, sourceOfFunds
     } = req.body;
 
     // Validation
@@ -55,6 +57,31 @@ router.post('/register', async (req, res) => {
     if (!initialBalance || isNaN(initialBalance) || initialBalance < 1000) {
       return res.status(400).json({ error: 'Minimum initial deposit is ₹1,000' });
     }
+
+    // --- AI KYC ANALYSIS ---
+    let kycRiskScore = 0;
+    let kycAnalysisNotes = '';
+    try {
+      const aiKycResponse = await axios.post(process.env.AI_MODEL_URL + '/analyze-kyc', {
+        occupation: occupation || 'Other',
+        income: Number(income),
+        initial_deposit: Number(initialBalance),
+        source_of_funds: sourceOfFunds || 'Other'
+      });
+
+      if (aiKycResponse.data.success) {
+        kycRiskScore = aiKycResponse.data.kyc_risk_score;
+        kycAnalysisNotes = aiKycResponse.data.reasons.join(', ');
+      }
+    } catch (aiErr) {
+      console.warn('[AUTH] AI KYC Analysis failed, using fallback:', aiErr.message);
+      // Fallback for demo: Students with high initial deposit are flagged
+      if (occupation === 'Student' && initialBalance > 50000) {
+        kycRiskScore = 65;
+        kycAnalysisNotes = 'Manual audit recommended for high initial deposit on Student profile (AI Offline)';
+      }
+    }
+    // --- END AI KYC ANALYSIS ---
 
     // PAN Regex: 5 letters, 4 digits, 1 letter
     const panRegex = /[A-Z]{5}[0-9]{4}[A-Z]{1}/;
@@ -83,6 +110,11 @@ router.post('/register', async (req, res) => {
       income: income || 0,
       spendingProfile: spendingProfile || 'medium',
       initialBalance: initialBalance || 0,
+      occupation: occupation || 'Other',
+      employerName: employerName || '',
+      sourceOfFunds: sourceOfFunds || 'Other',
+      kycRiskScore,
+      kycAnalysisNotes,
       profile: {
         phone,
         address,
@@ -102,7 +134,7 @@ router.post('/register', async (req, res) => {
         accountNumber: `ACC${Math.floor(1000000000 + Math.random() * 9000000000)}`,
         balance: initialBalance || 0,
         cvv: encrypt(Math.floor(100 + Math.random() * 900).toString()),
-        expiryDate: `${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${(new Date().getFullYear() + 5).toString().slice(-2)}`,
+        expiryDate: `${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${(new Date().getFullYear() + 10).toString().slice(-2)}`,
         isVerified: true,
         verificationDate: new Date()
       },
@@ -110,6 +142,32 @@ router.post('/register', async (req, res) => {
     });
 
     await user.save();
+
+    // --- CREATE ADMIN KYC ALERT ---
+    try {
+      const kycAlert = new Alert({
+        userId: user._id,
+        type: kycRiskScore >= 70 ? 'fraud' : 'warning',
+        severity: kycRiskScore >= 70 ? 'critical' : kycRiskScore >= 40 ? 'high' : 'medium',
+        message: 'New User KYC Verification Required',
+        details: `User ${user.name} (${user.occupation}) registered with risk score ${kycRiskScore}. Initial Deposit: ₹${initialBalance}. Notes: ${kycAnalysisNotes}`,
+        status: 'pending',
+        action: 'review_kyc'
+      });
+      await kycAlert.save();
+
+      // Emit to socket
+      const io = req.app.get('io');
+      if (io) {
+        io.emit('kyc-pending', {
+          alertId: kycAlert._id,
+          user: { name: user.name, email: user.email, riskScore: kycRiskScore, occupation: user.occupation }
+        });
+      }
+    } catch (alertErr) {
+      console.error('[AUTH] Failed to create Admin KYC alert:', alertErr);
+    }
+    // --- END CREATE ADMIN KYC ALERT ---
 
     // Generate token
     const token = generateToken(user._id);
@@ -150,6 +208,14 @@ router.post('/login', async (req, res) => {
     }
 
     // Check if active
+    if (user.status === 'pending_activation') {
+      return res.status(403).json({ 
+        error: 'Account Pending Verification', 
+        message: 'Your identity documents are currently being analyzed by our AI Security layer. This usually takes 2-4 hours. Please check back later.',
+        status: 'pending'
+      });
+    }
+
     if (user.status !== 'active') {
       return res.status(401).json({ error: 'Account is not active' });
     }

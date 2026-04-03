@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import axios from 'axios'
-import { CheckCircle, XCircle, User, FileText, Calendar, RefreshCw, AlertCircle, Search, Users, ShieldAlert, MapPin, Image as ImageIcon } from 'lucide-react'
+import { CheckCircle, XCircle, User, FileText, Calendar, RefreshCw, AlertCircle, Search, Users, ShieldAlert, MapPin, Image as ImageIcon, Briefcase, Zap } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 
 const KYCManagement = () => {
@@ -213,6 +213,22 @@ const KYCManagement = () => {
                                             {user.spendingProfile || 'medium'}
                                         </span>
                                     </div>
+                                    <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2 mt-2">
+                                        <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+                                            <Zap className="w-3 h-3 text-amber-500" /> AI Risk Score
+                                        </span>
+                                        <span className={`text-[11px] font-bold ${
+                                            (user.kycRiskScore || 0) >= 70 ? 'text-rose-600' : 
+                                            (user.kycRiskScore || 0) >= 40 ? 'text-amber-600' : 
+                                            'text-emerald-600'
+                                        }`}>
+                                            {user.kycRiskScore || 0}%
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs font-semibold text-slate-500">Occupation</span>
+                                        <span className="text-xs font-bold text-slate-900 dark:text-white">{user.occupation || 'N/A'}</span>
+                                    </div>
                                     {viewMode === 'verified' && user.kycDetails?.kycVerificationDate && (
                                         <div className="flex items-center justify-between">
                                             <span className="text-xs font-semibold text-slate-500">Verified On</span>
@@ -317,6 +333,46 @@ const KYCManagement = () => {
                                                 <div className="flex justify-between items-center text-sm">
                                                     <span className="text-indigo-700/60 font-medium">Initial Balance Requested</span>
                                                     <span className="font-bold text-emerald-600">₹{(selectedUser.initialBalance || 0).toLocaleString()}</span>
+                                                </div>
+                                                <div className="pt-3 border-t border-indigo-100 dark:border-indigo-900/30">
+                                                    <div className="flex justify-between items-center mb-2">
+                                                        <span className="text-xs font-bold text-indigo-900 dark:text-indigo-300 uppercase tracking-widest flex items-center gap-2">
+                                                            <Zap className="w-3 h-3" /> AI Verification Analysis
+                                                        </span>
+                                                        <span className={`text-xs font-black ${
+                                                            (selectedUser.kycRiskScore || 0) >= 70 ? 'text-rose-600' : 
+                                                            (selectedUser.kycRiskScore || 0) >= 40 ? 'text-amber-600' : 
+                                                            'text-emerald-600'
+                                                        }`}>
+                                                            {selectedUser.kycRiskScore || 0}% RISK
+                                                        </span>
+                                                    </div>
+                                                    <div className="p-3 bg-white/50 dark:bg-slate-900/50 rounded-xl border border-indigo-50 dark:border-indigo-900/20">
+                                                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed italic">
+                                                            {selectedUser.kycAnalysisNotes || 'Profile consistent with standard behavior.'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="p-6 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                            <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+                                                <Briefcase className="w-4 h-4 text-primary" />
+                                                Professional Details
+                                            </h4>
+                                            <div className="space-y-3">
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-xs text-slate-500">Current Occupation</span>
+                                                    <span className="text-xs font-bold text-slate-900 dark:text-white uppercase">{selectedUser.occupation || 'N/A'}</span>
+                                                </div>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-xs text-slate-500">Employer / Institute</span>
+                                                    <span className="text-xs font-bold text-slate-900 dark:text-white">{selectedUser.employerName || 'N/A'}</span>
+                                                </div>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-xs text-slate-500">Source of Funds</span>
+                                                    <span className="text-xs font-bold text-slate-900 dark:text-white">{selectedUser.sourceOfFunds || 'N/A'}</span>
                                                 </div>
                                             </div>
                                         </div>

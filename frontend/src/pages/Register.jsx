@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import CameraCapture from '../components/CameraCapture'
+import VerificationStatus from '../components/VerificationStatus'
 
 const Register = () => {
   const [step, setStep] = useState(1)
@@ -37,11 +38,15 @@ const Register = () => {
     idPhoto: '',
     income: '',
     spendingProfile: 'medium',
-    initialBalance: ''
+    initialBalance: '',
+    occupation: 'Private Sector',
+    employerName: '',
+    sourceOfFunds: 'Salary'
   })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [isVerified, setIsVerified] = useState(false)
 
   const { register } = useAuth()
   const navigate = useNavigate()
@@ -104,7 +109,7 @@ const Register = () => {
 
     try {
       await register(formData)
-      navigate('/dashboard')
+      setIsVerified(true)
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed')
     } finally {
@@ -159,20 +164,24 @@ const Register = () => {
           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50"></div>
 
           <div className="mb-8">
-      <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-        {step === 1 ? 'Create Account' : step === 2 ? 'Personal Information' : step === 3 ? 'Identity Verification' : 'Financial Profile'}
-      </h2>
-      <p className="text-slate-500 text-sm mt-1">
-        {step === 4 ? 'Tell us about your expected usage for better protection.' : 'Please provide accurate details for financial security compliance.'}
-      </p>
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              {step === 1 ? 'Create Account' : step === 2 ? 'Personal Information' : step === 3 ? 'Identity Verification' : 'Financial Profile'}
+            </h2>
+            <p className="text-slate-500 text-sm mt-1">
+              {step === 4 ? 'Tell us about your expected usage for better protection.' : 'Please provide accurate details for financial security compliance.'}
+            </p>
           </div>
-
-          {error && (
-            <div className="mb-6 p-4 bg-rose-50 border border-rose-100 text-rose-600 rounded-xl text-sm font-semibold flex items-start gap-3 animate-shake">
-              <div className="mt-0.5"><Shield className="w-4 h-4" /></div>
-              <span>{error}</span>
-            </div>
-          )}
+          
+          {isVerified ? (
+            <VerificationStatus type="registration" />
+          ) : (
+            <>
+              {error && (
+                <div className="mb-6 p-4 bg-rose-50 border border-rose-100 text-rose-600 rounded-xl text-sm font-semibold flex items-start gap-3 animate-shake">
+                  <div className="mt-0.5"><Shield className="w-4 h-4" /></div>
+                  <span>{error}</span>
+                </div>
+              )}
 
           <form onSubmit={handleSubmit} className="space-y-6">
             {step === 1 && (
@@ -410,6 +419,48 @@ const Register = () => {
                     )}
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Current Occupation</label>
+                      <select
+                        value={formData.occupation}
+                        onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
+                        className="input-standard h-12"
+                      >
+                        {['Student', 'Self-Employed', 'Private Sector', 'Public Sector', 'Business', 'Unemployed', 'Retired', 'Freelancer', 'Other'].map(occ => (
+                          <option key={occ} value={occ}>{occ}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Employer / Institute</label>
+                      <input
+                        type="text"
+                        value={formData.employerName}
+                        onChange={(e) => setFormData({ ...formData, employerName: e.target.value })}
+                        className="input-standard h-12"
+                        placeholder="e.g. Google / IIT"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Source of Funds</label>
+                    <div className="grid grid-cols-3 gap-2">
+                       {['Salary', 'Business Income', 'Savings'].map(source => (
+                         <button
+                           key={source}
+                           type="button"
+                           onClick={() => setFormData({ ...formData, sourceOfFunds: source })}
+                           className={`h-11 rounded-xl border-2 font-bold text-[10px] uppercase transition-all ${formData.sourceOfFunds === source ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 dark:border-slate-800 text-slate-400'}`}
+                         >
+                           {source}
+                         </button>
+                       ))}
+                    </div>
+                  </div>
+
                   <div className="space-y-1.5">
                     <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Spending Profile</label>
                     <div className="grid grid-cols-3 gap-3">
@@ -466,6 +517,8 @@ const Register = () => {
               )}
             </div>
           </form>
+            </>
+          )}
 
           <div className="mt-8 text-center pt-6 border-t border-slate-100 dark:border-slate-800">
             <p className="text-sm text-slate-500 font-medium">

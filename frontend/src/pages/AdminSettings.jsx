@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import Layout from '../components/Layout'
 import axios from 'axios'
-import { Settings, Save, ShieldAlert, DollarSign, BellRing, RefreshCw } from 'lucide-react'
+import { Settings, Save, ShieldAlert, DollarSign, BellRing, RefreshCw, Trash2, AlertTriangle, Lock } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 
 const AdminSettings = () => {
@@ -17,6 +17,14 @@ const AdminSettings = () => {
     })
     const [modelInfo, setModelInfo] = useState(null)
     const [retraining, setRetraining] = useState(false)
+    const [showWipeModal, setShowWipeModal] = useState(false)
+    const [wipePassword, setWipePassword] = useState('')
+    const [wipeTargets, setWipeTargets] = useState({
+        transactions: false,
+        alerts: false,
+        users: false
+    })
+    const [wiping, setWiping] = useState(false)
 
     useEffect(() => {
         fetchSettings()
@@ -88,6 +96,46 @@ const AdminSettings = () => {
             alert('Failed to update configuration')
         } finally {
             setSaving(false)
+        }
+    }
+
+    const handleWipeData = async () => {
+        if (!wipeTargets.transactions && !wipeTargets.alerts && !wipeTargets.users) {
+            alert('Please select at least one data category to wipe')
+            return
+        }
+        setShowWipeModal(true)
+    }
+
+    const confirmWipe = async () => {
+        if (!wipePassword) {
+            alert('Please enter your administrator password')
+            return
+        }
+
+        setWiping(true)
+        try {
+            const response = await axios.post('/api/system/wipe', {
+                password: wipePassword,
+                targets: wipeTargets
+            })
+            
+            alert(`${response.data.message}\n\nResults:\n` +
+                  Object.entries(response.data.results)
+                    .map(([k, v]) => `- ${k.charAt(0).toUpperCase() + k.slice(1)}: ${v} records deleted`)
+                    .join('\n')
+            )
+            
+            setShowWipeModal(false)
+            setWipePassword('')
+            // Reset targets
+            setWipeTargets({ transactions: false, alerts: false, users: false })
+            
+        } catch (error) {
+            console.error('Wipe error:', error)
+            alert(error.response?.data?.error || 'Failed to wipe data')
+        } finally {
+            setWiping(false)
         }
     }
 
@@ -243,6 +291,135 @@ const AdminSettings = () => {
                         </div>
                     </div>
                 </div>
+
+                {/* Data Management Section */}
+                <div className="card-premium border-rose-100 bg-rose-50/5">
+                    <div className="flex items-start gap-4">
+                        <div className="p-2 bg-rose-100 text-rose-600 rounded-lg">
+                            <Trash2 className="w-6 h-6" />
+                        </div>
+                        <div className="flex-1">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Data Management & Cleanup</h3>
+                            <p className="text-xs text-slate-500 mt-1">
+                                Permanently delete specific record categories from the cloud database. This process is irreversible.
+                            </p>
+
+                            <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <label className="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 cursor-pointer hover:border-rose-300 transition-colors">
+                                    <input 
+                                        type="checkbox" 
+                                        className="w-4 h-4 rounded text-rose-600"
+                                        checked={wipeTargets.transactions}
+                                        onChange={(e) => setWipeTargets({...wipeTargets, transactions: e.target.checked})}
+                                    />
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-900 dark:text-white">Transactions</p>
+                                        <p className="text-[10px] text-slate-500">History & Charts</p>
+                                    </div>
+                                </label>
+                                
+                                <label className="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 cursor-pointer hover:border-rose-300 transition-colors">
+                                    <input 
+                                        type="checkbox" 
+                                        className="w-4 h-4 rounded text-rose-600"
+                                        checked={wipeTargets.alerts}
+                                        onChange={(e) => setWipeTargets({...wipeTargets, alerts: e.target.checked})}
+                                    />
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-900 dark:text-white">Security Alerts</p>
+                                        <p className="text-[10px] text-slate-500">Alert Center records</p>
+                                    </div>
+                                </label>
+
+                                <label className="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 cursor-pointer hover:border-rose-300 transition-colors">
+                                    <input 
+                                        type="checkbox" 
+                                        className="w-4 h-4 rounded text-rose-600"
+                                        checked={wipeTargets.users}
+                                        onChange={(e) => setWipeTargets({...wipeTargets, users: e.target.checked})}
+                                    />
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-900 dark:text-white">User Accounts</p>
+                                        <p className="text-[10px] text-slate-500">Excluding your account</p>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <div className="mt-6">
+                                <button
+                                    onClick={handleWipeData}
+                                    className="px-6 py-2 bg-rose-600 text-white text-xs font-bold rounded-lg hover:bg-rose-700 transition-all shadow-lg shadow-rose-200"
+                                >
+                                    Wipe Selected Records
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Password Confirmation Modal */}
+                {showWipeModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+                        <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in duration-200">
+                            <div className="p-6 text-center border-b border-slate-100">
+                                <div className="w-16 h-16 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                                    <AlertTriangle className="w-8 h-8" />
+                                </div>
+                                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Confirm Data Wipe</h3>
+                                <p className="text-sm text-slate-500 mt-2">
+                                    You are about to permanently delete selected system records. This action cannot be undone.
+                                </p>
+                            </div>
+                            
+                            <div className="p-6 space-y-4">
+                                <div className="space-y-4">
+                                    <div className="p-3 bg-rose-50 text-rose-700 rounded-xl text-xs space-y-1">
+                                        <p className="font-bold">Items to be deleted:</p>
+                                        <ul className="list-disc list-inside opacity-80">
+                                            {wipeTargets.transactions && <li>All Transaction History</li>}
+                                            {wipeTargets.alerts && <li>All Security Alerts</li>}
+                                            {wipeTargets.users && <li>All User Accounts (Admin preserved)</li>}
+                                        </ul>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-bold text-slate-700 ml-1">Confirm Admin Password</label>
+                                        <div className="relative">
+                                            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                            <input
+                                                type="password"
+                                                className="input pl-10 h-11"
+                                                placeholder="Enter admin password"
+                                                value={wipePassword}
+                                                onChange={(e) => setWipePassword(e.target.value)}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3 pt-2">
+                                    <button 
+                                        onClick={() => {
+                                            setShowWipeModal(false)
+                                            setWipePassword('')
+                                        }}
+                                        disabled={wiping}
+                                        className="h-11 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-all border border-slate-200"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button 
+                                        onClick={confirmWipe}
+                                        disabled={wiping}
+                                        className="h-11 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 flex items-center justify-center gap-2"
+                                    >
+                                        {wiping ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Confirm Wipe'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </Layout>
     )

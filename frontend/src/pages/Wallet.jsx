@@ -18,6 +18,11 @@ const Wallet = () => {
     savings: 0
   })
   const [recentTransactions, setRecentTransactions] = useState([])
+  const [cardDetails, setCardDetails] = useState({
+    expiryDate: '••/••',
+    accountNumber: '•••• •••• •••• ••••',
+    cvv: '•••'
+  })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -26,14 +31,23 @@ const Wallet = () => {
 
   const fetchWalletData = async () => {
     try {
-      const [balanceRes, statsRes, transRes] = await Promise.all([
+      const [balanceRes, statsRes, transRes, bankRes] = await Promise.all([
         axios.get('/api/auth/balance'),
         axios.get('/api/analytics/wallet/stats'),
-        axios.get('/api/transactions?limit=10')
+        axios.get('/api/transactions?limit=10'),
+        axios.get('/api/auth/bank-details')
       ])
       setBalance(balanceRes.data.balance || 0)
       setCardStats(statsRes.data || { income: 0, expense: 0, transfers: 0, savings: 0 })
       setRecentTransactions(transRes.data.transactions || [])
+      
+      if (bankRes.data.bankDetails) {
+        setCardDetails({
+          expiryDate: bankRes.data.bankDetails.expiryDate || '12/35',
+          accountNumber: bankRes.data.bankDetails.accountNumber || '•••• •••• •••• ••••',
+          cvv: '•••'
+        })
+      }
     } catch (error) {
       console.error('Error fetching wallet data:', error)
       // Don't use demo data - show empty state instead
@@ -151,11 +165,15 @@ const Wallet = () => {
           <div className="flex items-center justify-between pt-6 border-t border-white/20">
             <div>
               <p className="text-primary-100 text-xs mb-1">Card Number</p>
-              <p className="text-lg font-semibold">•••• •••• •••• 4829</p>
+              <p className="text-lg font-semibold">
+                {cardDetails.accountNumber ? 
+                  `•••• •••• •••• ${cardDetails.accountNumber.slice(-4)}` : 
+                  '•••• •••• •••• ••••'}
+              </p>
             </div>
             <div>
               <p className="text-primary-100 text-xs mb-1">Valid Thru</p>
-              <p className="text-lg font-semibold">12/26</p>
+              <p className="text-lg font-semibold">{cardDetails.expiryDate}</p>
             </div>
             <div className="text-right">
               <p className="text-primary-100 text-xs mb-1">CVV</p>

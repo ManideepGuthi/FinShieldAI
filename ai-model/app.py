@@ -470,5 +470,176 @@ def model_info():
         }
     })
 
+@app.route('/verify-deposit', methods=['POST'])
+def verify_deposit():
+    """Verify if a deposit (balance addition) is suspicious based on user profile"""
+    try:
+        data = request.get_json()
+        amount = float(data.get('amount', 0))
+        annual_income = float(data.get('annual_income', 0))
+        spending_profile = data.get('spending_profile', 'medium')
+        
+        monthly_income = annual_income / 12 if annual_income > 0 else 0
+        risk_score = 0
+        reasons = []
+        
+        # 🚨 RISK LOGIC:
+        
+        # 1. Extreme outlier relative to income
+        if monthly_income > 0:
+            if amount > monthly_income * 2:
+                risk_score = 95
+                reasons.append(f"Deposit amount (₹{amount:,.0f}) is extremely high relative to monthly income (₹{monthly_income:,.0f})")
+            elif amount > monthly_income * 1:
+                risk_score = 75
+                reasons.append(f"Deposit amount exceeds total monthly income")
+            elif amount > monthly_income * 0.5:
+                risk_score = 45
+                reasons.append(f"Significant deposit relative to monthly income (over 50%)")
+        else:
+            # No income specified but large deposit
+            if amount > 10000:
+                risk_score = 60
+                reasons.append("High deposit amount for user with no reported annual income")
+
+        # 2. Spending profile mismatch
+        if spending_profile == 'low' and amount > 5000:
+            risk_score = max(risk_score, 50)
+            reasons.append("High-value deposit for a 'low' spending profile user")
+        
+        # 3. Round numbers (often suspicious in fraud)
+        if amount >= 10000 and amount % 1000 == 0:
+            risk_score += 10
+            reasons.append("Round deposit amount detected")
+
+        # Cap risk score
+        risk_score = min(100, risk_score)
+        
+        status = 'safe'
+        if risk_score >= 70:
+            status = 'fraud'
+        elif risk_score >= 40:
+            status = 'suspicious'
+            
+        return jsonify({
+            'success': True,
+            'risk_score': risk_score,
+            'status': status,
+            'reasons': reasons if reasons else ["Deposit appears normal for user profile"]
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/chat', methods=['POST'])
+def chat():
+    """Customer Care Chatbot with rule-based logic for FinShield AI"""
+    try:
+        data = request.get_json()
+        message = data.get('message', '').lower()
+        user_name = data.get('user_name', 'User')
+        
+        # 🤖 Rule-based response mapping
+        responses = {
+            'balance': f"To check your balance, navigate to the Dashboard or Balance page. Your funds are protected by our AI Guard.",
+            'fraud': "If you suspect a fraudulent transaction, please 'Flag' it in your Alerts page immediately. Our analysts will review it within 24 hours.",
+            'kyc': "KYC verification usually takes 1-2 business days. You can check your status in the Profile page.",
+            'limit': "Standard transaction limits are ₹1,00,000 per day. To increase this, please contact our support team with additional documentation.",
+            'card': "Your virtual card features a 10-year validity and a dynamic CVV for maximum security. You can view it on the Dashboard.",
+            'hello': f"Hello {user_name}! I am your FinShield AI Assistant. How can I help you today?",
+            'hi': f"Hi {user_name}! How can I assist you with your finances today?",
+            'help': "I can help you with: \n1. Balance inquiries\n2. Fraud reporting\n3. KYC status\n4. Transaction limits\n5. Card security",
+            'thank': "You're welcome! Stay safe with FinShield AI.",
+            'bye': "Goodbye! Have a secure day ahead."
+        }
+
+        # Multiple option chips for the frontend
+        options = [
+            {"label": "Check Balance", "value": "balance"},
+            {"label": "Report Fraud", "value": "fraud"},
+            {"label": "KYC Status", "value": "kyc"},
+            {"label": "Card Expiry", "value": "card"}
+        ]
+
+        # Simple keyword matching
+        response_text = "I'm sorry, I don't quite understand that. Could you please rephrase or choose one of the options below?"
+        for key in responses:
+            if key in message:
+                response_text = responses[key]
+                break
+        
+        return jsonify({
+            'success': True,
+            'reply': response_text,
+            'options': options,
+            'timestamp': datetime.now().isoformat()
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/analyze-kyc', methods=['POST'])
+def analyze_kyc():
+    """Analyze new user risk based on professional profile and initial deposit"""
+    try:
+        data = request.get_json()
+        occupation = data.get('occupation', 'Other')
+        income = float(data.get('income', 0))
+        initial_deposit = float(data.get('initial_deposit', 0))
+        source_of_funds = data.get('source_of_funds', 'Other')
+
+        risk_score = 10  # Base risk
+        reasons = []
+
+        # 1. Occupation vs Income Analysis
+        if occupation == 'Student' and income > 500000:
+            risk_score += 40
+            reasons.append('High income reported for Student profile')
+        elif occupation == 'Unemployed' and income > 200000:
+            risk_score += 50
+            reasons.append('Significant income reported for Unemployed status')
+
+        # 2. Deposit vs Monthly Income Analysis
+        monthly_income = income / 12
+        if initial_deposit > monthly_income * 3:
+            risk_score += 30
+            reasons.append('Initial deposit exceeds 3 months of reported income')
+
+        # 3. Source of Funds Consistency
+        if source_of_funds == 'Inheritance' and initial_deposit > 500000:
+            risk_score += 15
+            reasons.append('Large Inheritance deposit requires manual audit')
+        
+        if source_of_funds == 'Savings' and initial_deposit > income:
+            risk_score += 25
+            reasons.append('Savings deposit exceeds total annual income')
+
+        # Thresholds
+        status = 'low_risk'
+        if risk_score >= 70:
+            status = 'high_risk'
+        elif risk_score >= 40:
+            status = 'medium_risk'
+
+        return jsonify({
+            'success': True,
+            'kyc_risk_score': min(risk_score, 100),
+            'status': status,
+            'reasons': reasons,
+            'recommendation': 'Manual Review Required' if status != 'low_risk' else 'Proceed with standard activation'
+        })
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5001, debug=True)

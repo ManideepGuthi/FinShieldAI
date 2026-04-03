@@ -1,17 +1,19 @@
 import { useState, useEffect } from 'react'
 import axios from 'axios'
-import { IndianRupee, TrendingUp, Activity } from 'lucide-react'
+import { IndianRupee, TrendingUp, Activity, Plus } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import DepositModal from './DepositModal'
 
 const SidebarBalance = ({ user }) => {
-  const demoChartData = [
-    { date: 'Mon', amount: 2500 },
-    { date: 'Tue', amount: 4500 },
-    { date: 'Wed', amount: 3000 },
-    { date: 'Thu', amount: 6000 },
-    { date: 'Fri', amount: 3500 },
-    { date: 'Sat', amount: 2000 },
-    { date: 'Sun', amount: 1500 }
+  const [showDepositModal, setShowDepositModal] = useState(false)
+  const EMPTY_CHART_DATA = [
+    { date: 'Mon', amount: 0 },
+    { date: 'Tue', amount: 0 },
+    { date: 'Wed', amount: 0 },
+    { date: 'Thu', amount: 0 },
+    { date: 'Fri', amount: 0 },
+    { date: 'Sat', amount: 0 },
+    { date: 'Sun', amount: 0 }
   ]
   const [balance, setBalance] = useState(5000)
   const [transactionHistory, setTransactionHistory] = useState([])
@@ -37,15 +39,15 @@ const SidebarBalance = ({ user }) => {
         setTransactionHistory(txns)
         calculateStats(txns)
       } else {
-        // No transactions yet — use demo data so chart renders
-        setTransactionHistory(demoChartData)
-        calculateStats(demoChartData)
+        // No transactions yet — use empty placeholders so chart still renders
+        setTransactionHistory(EMPTY_CHART_DATA)
+        calculateStats(EMPTY_CHART_DATA)
       }
     } catch (error) {
       console.error('Error fetching user data:', error)
-      setBalance(50000)
-      setTransactionHistory(demoChartData)
-      calculateStats(demoChartData)
+      setBalance(0)
+      setTransactionHistory(EMPTY_CHART_DATA)
+      calculateStats(EMPTY_CHART_DATA)
     }
   }
 
@@ -158,6 +160,28 @@ const SidebarBalance = ({ user }) => {
         <span>SECURITY VERIFIED</span>
         <span>{new Date().toLocaleTimeString()}</span>
       </div>
+
+      {/* Add Balance CTA */}
+      <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+        <button
+          onClick={() => setShowDepositModal(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-500/20 transition-all active:scale-95 group"
+        >
+          <Plus className="w-4 h-4 group-hover:rotate-90 transition-transform" />
+          <span>Add Balance</span>
+        </button>
+      </div>
+
+      {/* Deposit Modal */}
+      {showDepositModal && (
+        <DepositModal 
+          onClose={() => setShowDepositModal(false)}
+          onSuccess={(newBalance) => {
+            setBalance(newBalance)
+            fetchUserData()
+          }}
+        />
+      )}
     </div>
   )
 }

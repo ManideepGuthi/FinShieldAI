@@ -165,6 +165,29 @@ const userSchema = new mongoose.Schema({
   initialBalance: {
     type: Number,
     default: 0
+  },
+  occupation: {
+    type: String,
+    enum: ['Student', 'Self-Employed', 'Private Sector', 'Public Sector', 'Business', 'Unemployed', 'Retired', 'Freelancer', 'Other'],
+    default: 'Other'
+  },
+  employerName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  sourceOfFunds: {
+    type: String,
+    enum: ['Salary', 'Business Income', 'Inheritance', 'Savings', 'Gifts', 'Investment', 'Other'],
+    default: 'Other'
+  },
+  kycRiskScore: {
+    type: Number,
+    default: 0
+  },
+  kycAnalysisNotes: {
+    type: String,
+    default: ''
   }
 }, {
   timestamps: true,
@@ -177,11 +200,18 @@ userSchema.pre('save', async function (next) {
     this.password = await bcrypt.hash(this.password, 12);
   }
   if (this.isModified('transactionPin')) {
-    this.transactionPin = await bcrypt.hash(this.transactionPin, 10);
-    this.pinSet = !!this.transactionPin;
+    if (typeof this.transactionPin === 'string') {
+      this.transactionPin = await bcrypt.hash(this.transactionPin, 10);
+      this.pinSet = true;
+    } else {
+      // If setting to undefined/null, mark as not set
+      this.pinSet = false;
+    }
   }
   if (this.isModified('duressPin')) {
-    this.duressPin = await bcrypt.hash(this.duressPin, 10);
+    if (typeof this.duressPin === 'string') {
+      this.duressPin = await bcrypt.hash(this.duressPin, 10);
+    }
   }
   next();
 });

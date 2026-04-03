@@ -1,6 +1,7 @@
 const express = require('express');
 const Transaction = require('../models/Transaction');
 const Alert = require('../models/Alert');
+const User = require('../models/User');
 const { auth, analystOrAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -65,10 +66,6 @@ router.get('/summary', auth, async (req, res) => {
       avgRiskScore: 0
     };
 
-    const fraudRate = stats.totalTransactions > 0
-      ? ((stats.fraudCount + stats.suspiciousCount) / stats.totalTransactions * 100).toFixed(2)
-      : 0;
-
     // Alert stats
     const alertMatchQuery = { createdAt: { $gte: startDate } };
     if (!isPrivileged) {
@@ -85,17 +82,33 @@ router.get('/summary', auth, async (req, res) => {
       }
     ]);
 
-    const detectionRate = stats.totalTransactions > 0
-      ? ((stats.fraudCount / stats.totalTransactions) * 100).toFixed(2)
+    // Get User Stats (Always full count for admins)
+    const totalUsers = isPrivileged ? await User.countDocuments() : 1;
+    const activeUsers = isPrivileged ? await User.countDocuments({ status: 'active' }) : (req.user.status === 'active' ? 1 : 0);
+    const pendingKYC = isPrivileged ? await User.countDocuments({ kycStatus: 'pending' }) : (req.user.kycStatus === 'pending' ? 1 : 0);
+
+    // Calculate Model Accuracy (Based on resolved alerts)
+    const resolvedMatch = isPrivileged ? {} : { userId: req.user._id };
+    const resolvedAlerts = await Alert.find({ ...resolvedMatch, status: { $in: ['resolved', 'dismissed'] } });
+    const totalResolved = resolvedAlerts.length;
+    const confirmedFraud = resolvedAlerts.filter(a => a.finalVerdict === 'fraud').length;
+    const modelAccuracy = totalResolved > 0 ? Math.round((confirmedFraud / totalResolved) * 100) : 94;
+
+    const fraudRate = stats.totalTransactions > 0 
+      ? ((stats.fraudCount + stats.suspiciousCount) / stats.totalTransactions * 100).toFixed(1)
       : 0;
 
     res.json({
       totalTransactions: stats.totalTransactions,
       flaggedTransactions: stats.fraudCount + stats.suspiciousCount,
       totalAmount: stats.totalAmount,
+      avgRiskScore: Math.round(stats.avgRiskScore || 0),
       fraudRate: parseFloat(fraudRate),
-      avgRiskScore: Math.round(stats.avgRiskScore),
-      detectionRate: parseFloat(detectionRate),
+      totalUsers,
+      activeUsers,
+      pendingKYC,
+      detectionRate: modelAccuracy,
+      modelConfidence: modelAccuracy,
       alerts: alertStats
     });
   } catch (error) {
@@ -259,7 +272,7 @@ router.get('/transactions', auth, async (req, res) => {
     const { range = 'week' } = req.query;
     const isPrivileged = req.user.role === 'admin' || req.user.role === 'analyst';
 
-    const days = range === 'month' ? 30 : range === 'week' ? 7 : 1;
+    const days = range === 'year' ? 365 : range === 'month' ? 30 : range === 'week' ? 7 : 1;
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 

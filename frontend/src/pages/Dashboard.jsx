@@ -16,7 +16,9 @@ import {
   ShieldCheck,
   TrendingUp,
   Wallet,
-  RefreshCw
+  RefreshCw,
+  QrCode,
+  Scan
 } from 'lucide-react'
 import {
   AreaChart,
@@ -29,6 +31,8 @@ import {
 } from 'recharts'
 import { Link } from 'react-router-dom'
 import { useSocket } from '../context/SocketContext'
+import QRCodeDisplay from '../components/QRCodeDisplay'
+import QRScanner from '../components/QRScanner'
 
 const Dashboard = () => {
   const { user } = useAuth()
@@ -50,6 +54,8 @@ const Dashboard = () => {
   const [spendingTrend, setSpendingTrend] = useState([])
   const [isFlipped, setIsFlipped] = useState(false)
   const [showCardModal, setShowCardModal] = useState(false)
+  const [showQRModal, setShowQRModal] = useState(false)
+  const [showScannerModal, setShowScannerModal] = useState(false)
   const [transferData, setTransferData] = useState({
     amount: '',
     recipientAccount: '',
@@ -169,6 +175,25 @@ const Dashboard = () => {
 
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
+  }
+
+  const handleQRScanSuccess = (decodedText) => {
+    // Format: finshield:ACC1234567890[:AMOUNT]
+    if (decodedText.startsWith('finshield:')) {
+      const parts = decodedText.split(':')
+      const acc = parts[1]
+      const amt = parts[2] || ''
+      
+      setTransferData(prev => ({
+        ...prev,
+        recipientAccount: acc,
+        amount: amt
+      }))
+      
+      setShowScannerModal(false)
+      // Smooth scroll to transfer form if on mobile
+      document.getElementById('transfer-form')?.scrollIntoView({ behavior: 'smooth' })
+    }
   }
 
   const handleTransfer = async (e) => {
@@ -408,6 +433,21 @@ const Dashboard = () => {
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-3 mb-3">
+                    <button 
+                        onClick={() => setShowQRModal(true)}
+                        className="flex items-center justify-center gap-2 py-2.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 rounded-xl text-xs font-bold transition-all border border-emerald-100 dark:border-emerald-800"
+                    >
+                        <QrCode className="w-3.5 h-3.5" /> My QR
+                    </button>
+                    <button 
+                        onClick={() => setShowScannerModal(true)}
+                        className="flex items-center justify-center gap-2 py-2.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-xl text-xs font-bold transition-all border border-indigo-100 dark:border-indigo-800"
+                    >
+                        <Scan className="w-3.5 h-3.5" /> Scan to Pay
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <button 
                         onClick={() => setShowCardModal(true)}
@@ -587,7 +627,7 @@ const Dashboard = () => {
                     </div>
                 </div>
 
-                <form onSubmit={handleTransfer} className="space-y-6">
+                <form id="transfer-form" onSubmit={handleTransfer} className="space-y-6">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                         <div className="space-y-2">
                             <label className="text-xs font-bold text-slate-400 uppercase tracking-widest ml-1">Recipient Account #</label>
@@ -659,6 +699,30 @@ const Dashboard = () => {
                         Execute Secure Transfer
                     </button>
                 </form>
+            </div>
+        )}
+
+        {/* QR Display Modal */}
+        {showQRModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+                <div className="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300 border border-slate-200 dark:border-slate-800">
+                    <QRCodeDisplay 
+                        user={user} 
+                        onClose={() => setShowQRModal(false)} 
+                    />
+                </div>
+            </div>
+        )}
+
+        {/* QR Scanner Modal */}
+        {showScannerModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+                <div className="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300 border border-slate-200 dark:border-slate-800">
+                    <QRScanner 
+                        onScanSuccess={handleQRScanSuccess} 
+                        onClose={() => setShowScannerModal(false)} 
+                    />
+                </div>
             </div>
         )}
       </div>

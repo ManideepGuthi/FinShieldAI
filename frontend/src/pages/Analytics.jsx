@@ -8,7 +8,11 @@ import {
   IndianRupee,
   AlertTriangle,
   RefreshCw,
-  Calendar
+  Calendar,
+  BadgeCheck,
+  Users,
+  ShieldCheck,
+  Clock
 } from 'lucide-react'
 import {
   LineChart,
@@ -28,33 +32,6 @@ import {
 } from 'recharts'
 import LoadingSpinner from '../components/LoadingSpinner'
 
-// --------------- Demo / fallback data ---------------
-const DEMO_TRENDS = [
-  { _id: 'Mon', fraudCount: 1, safeCount: 12, totalAmount: 25000 },
-  { _id: 'Tue', fraudCount: 1, safeCount: 14, totalAmount: 32000 },
-  { _id: 'Wed', fraudCount: 0, safeCount: 8, totalAmount: 18000 },
-  { _id: 'Thu', fraudCount: 2, safeCount: 17, totalAmount: 41000 },
-  { _id: 'Fri', fraudCount: 1, safeCount: 13, totalAmount: 29000 },
-  { _id: 'Sat', fraudCount: 0, safeCount: 7, totalAmount: 15000 },
-  { _id: 'Sun', fraudCount: 0, safeCount: 5, totalAmount: 12000 }
-]
-const DEMO_RISK_DIST = [
-  { name: 'Very Low (0-20)', value: 45, color: '#22c55e' },
-  { name: 'Medium (40-60)', value: 28, color: '#f59e0b' },
-  { name: 'Critical (80+)', value: 12, color: '#ef4444' }
-]
-const DEMO_TX_TYPES = [
-  { _id: 'transfer', count: 32, fraudCount: 2 },
-  { _id: 'purchase', count: 28, fraudCount: 1 },
-  { _id: 'withdrawal', count: 16, fraudCount: 3 },
-  { _id: 'bill', count: 9, fraudCount: 0 },
-  { _id: 'deposit', count: 5, fraudCount: 0 }
-]
-const DEMO_HOURLY = Array.from({ length: 24 }, (_, h) => ({
-  hour: h,
-  count: [0, 0, 0, 1, 0, 2, 4, 8, 12, 15, 14, 13, 10, 11, 12, 10, 8, 9, 11, 7, 5, 3, 2, 1][h] || 0,
-  fraudCount: [0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0][h] || 0
-}))
 
 
 const Analytics = () => {
@@ -67,6 +44,10 @@ const Analytics = () => {
     avgRiskScore: 0,
     fraudRate: 0,
     detectionRate: 0,
+    modelConfidence: 0,
+    totalUsers: 0,
+    activeUsers: 0,
+    pendingKYC: 0,
     alerts: []
   })
   const [trends, setTrends] = useState([])
@@ -91,6 +72,7 @@ const Analytics = () => {
 
       setAnalytics(summaryRes.data)
 
+      const rawTrends = trendsRes.data.trends || []
       setTrends(rawTrends)
       
       const riskBucketLabels = { 0: 'Very Low (0-20)', 20: 'Low (20-40)', 40: 'Medium (40-60)', 60: 'High (60-80)', 80: 'Critical (80+)' }
@@ -110,7 +92,7 @@ const Analytics = () => {
 
     } catch (error) {
       console.error('Error fetching analytics:', error)
-      // Show demo data so charts are never empty
+      // Reset to empty arrays if fetch fails
       setTrends([])
       setRiskDistribution([])
       setTransactionTypes([])
@@ -191,10 +173,12 @@ const Analytics = () => {
                 <BarChart3 className="w-6 h-6 text-primary-600" />
               </div>
             </div>
-            <div className="mt-2 flex items-center text-sm text-success-600">
-              <TrendingUp className="w-4 h-4 mr-1" />
-              <span>12% from last period</span>
-            </div>
+            {analytics.totalTransactions > 0 && (
+              <div className="mt-2 flex items-center text-sm text-success-600">
+                <TrendingUp className="w-4 h-4 mr-1" />
+                <span>Live Feed Active</span>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -207,10 +191,12 @@ const Analytics = () => {
                 <AlertTriangle className="w-6 h-6 text-danger-600" />
               </div>
             </div>
-            <div className="mt-2 flex items-center text-sm text-danger-600">
-              <TrendingUp className="w-4 h-4 mr-1" />
-              <span>5% from last period</span>
-            </div>
+            {analytics.flaggedTransactions > 0 && (
+              <div className="mt-2 flex items-center text-sm text-danger-600">
+                <TrendingUp className="w-4 h-4 mr-1" />
+                <span>Requires Review</span>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -223,26 +209,48 @@ const Analytics = () => {
                 <IndianRupee className="w-6 h-6 text-success-600" />
               </div>
             </div>
-            <div className="mt-2 flex items-center text-sm text-success-600">
-              <TrendingUp className="w-4 h-4 mr-1" />
-              <span>8% from last period</span>
-            </div>
+            {analytics.totalAmount > 0 && (
+              <div className="mt-2 flex items-center text-sm text-success-600">
+                <TrendingUp className="w-4 h-4 mr-1" />
+                <span>Volume Tracked</span>
+              </div>
+            )}
           </div>
 
           <div className="card">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-500 dark:text-gray-400">Detection Rate</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Total Users</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{analytics.totalUsers.toLocaleString()}</p>
+              </div>
+              <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900 rounded-full flex items-center justify-center">
+                <Users className="w-6 h-6 text-indigo-600" />
+              </div>
+            </div>
+            {analytics.activeUsers > 0 && (
+              <div className="mt-2 flex items-center text-sm text-success-600">
+                <ShieldCheck className="w-4 h-4 mr-1" />
+                <span>{analytics.activeUsers} Active Accounts</span>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Detection Accuracy</p>
                 <p className="text-2xl font-bold text-gray-900 dark:text-white">{analytics.detectionRate}%</p>
               </div>
               <div className="w-12 h-12 bg-warning-100 dark:bg-warning-900 rounded-full flex items-center justify-center">
                 <TrendingDown className="w-6 h-6 text-warning-600" />
               </div>
             </div>
-            <div className="mt-2 flex items-center text-sm text-success-600">
-              <TrendingUp className="w-4 h-4 mr-1" />
-              <span>2% improvement</span>
-            </div>
+            {analytics.pendingKYC > 0 && (
+              <div className="mt-2 flex items-center text-sm text-warning-600">
+                <Clock className="w-4 h-4 mr-1" />
+                <span>{analytics.pendingKYC} KYC Pending</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -371,7 +379,7 @@ const Analytics = () => {
                   <p className="text-sm text-gray-500 dark:text-gray-400">Avg Transaction</p>
                 </div>
                 <div className="text-center p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-                  <p className="text-3xl font-bold text-indigo-600">92%</p>
+                  <p className="text-3xl font-bold text-indigo-600">{analytics.modelConfidence}%</p>
                   <p className="text-sm text-gray-500 dark:text-gray-400">Model Confidence</p>
                 </div>
               </div>
