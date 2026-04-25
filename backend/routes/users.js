@@ -131,7 +131,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 // Update user
 router.put('/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { name, email, role, status, income, spendingProfile } = req.body;
+    const { name, email, role, status, income, spendingProfile, dailyTransferLimit } = req.body;
 
     const user = await User.findById(req.params.id);
 
@@ -151,6 +151,14 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     if (status) user.status = status;
     if (income !== undefined) user.income = income;
     if (spendingProfile) user.spendingProfile = spendingProfile;
+    
+    // Process limit overrides
+    if (dailyTransferLimit !== undefined) {
+      if (!user.accountLimits) {
+        user.accountLimits = {};
+      }
+      user.accountLimits.dailyTransferLimit = Number(dailyTransferLimit);
+    }
 
     await user.save();
 
@@ -335,6 +343,38 @@ router.post('/:id/unblock', auth, analystOrAdmin, async (req, res) => {
     res.json({ message: 'User unblocked successfully' });
   } catch (error) {
     console.error('Unblock user error:', error);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Reactivate Suspended User (Admin Only)
+router.put('/:id/reactivate', auth, adminOnly, async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (user.status !== 'suspended' && user.status !== 'inactive') {
+      return res.status(400).json({ error: 'User is not suspended or inactive' });
+    }
+
+    user.status = 'active';
+    user.security.lockUntil = null;
+    user.security.lockReason = null;
+    user.security.pinAttempts = 0;
+    user.security.pinLockedUntil = null;
+    
+    await user.save();
+
+    await logAuditAction(req.user._id, 'USER_REACTIVATED', user._id, 'User', { 
+      previousStatus: user.status === 'active' ? 'suspended' : 'unknown' 
+    }, req);
+
+    res.json({ message: 'User reactivation successful. Account status set to active.' });
+  } catch (error) {
+    console.error('Reactivate user error:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });

@@ -17,12 +17,15 @@ import {
   MapPin,
   Smartphone,
   User,
-  X
+  X,
+  ArrowDownLeft,
+  ArrowUpRight
 } from 'lucide-react'
+import ReceiptModal from '../components/ReceiptModal'
 import LoadingSpinner from '../components/LoadingSpinner'
 
 const Transactions = () => {
-  const { isAnalyst } = useAuth()
+  const { isAnalyst, user } = useAuth()
   const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -30,6 +33,7 @@ const Transactions = () => {
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [selectedTransaction, setSelectedTransaction] = useState(null)
+  const [activeTab, setActiveTab] = useState('all') // 'all', 'credits', 'debits'
 
   useEffect(() => {
     fetchTransactions()
@@ -39,19 +43,12 @@ const Transactions = () => {
     setLoading(true)
     try {
       const response = await axios.get(`/api/transactions?page=${currentPage}&limit=10&status=${statusFilter}`)
-      setTransactions(response.data.transactions)
-      setTotalPages(response.data.totalPages)
+      setTransactions(response.data.transactions || [])
+      setTotalPages(response.data.totalPages || 1)
     } catch (error) {
       console.error('Error fetching transactions:', error)
-      // Demo data
-      setTransactions([
-        { id: 'TXN001', userId: { name: 'Demo User' }, amount: 25000, type: 'transfer', status: 'safe', riskScore: 5, location: 'Mumbai, IN', device: 'iPhone 15', timestamp: '2024-01-15T10:30:00Z', reasons: [] },
-        { id: 'TXN002', userId: { name: 'Demo User' }, amount: 150000, type: 'withdrawal', status: 'fraud', riskScore: 92, location: { city: 'Unknown', country: '', ip: '192.168.1.1' }, device: 'Unknown', timestamp: '2024-01-15T09:45:00Z', reasons: ['Unusual amount', 'New location', 'Device mismatch'] },
-        { id: 'TXN003', userId: { name: 'Demo User' }, amount: 7500, type: 'purchase', status: 'safe', riskScore: 2, location: 'Delhi, IN', device: 'iPhone 15', timestamp: '2024-01-15T08:15:00Z', reasons: [] },
-        { id: 'TXN004', userId: { name: 'Demo User' }, amount: 50000, type: 'transfer', status: 'suspicious', riskScore: 65, location: { city: 'Lagos', country: 'NG', ip: '10.0.0.1' }, device: 'Android', timestamp: '2024-01-15T07:00:00Z', reasons: ['Unusual location'] },
-        { id: 'TXN005', userId: { name: 'Demo User' }, amount: 12000, type: 'bill', status: 'safe', riskScore: 8, location: 'Mumbai, IN', device: 'iPhone 15', timestamp: '2024-01-14T22:30:00Z', reasons: [] }
-      ])
-      setTotalPages(3)
+      setTransactions([])
+      setTotalPages(1)
     } finally {
       setLoading(false)
     }
@@ -106,11 +103,32 @@ const Transactions = () => {
     })
   }
 
-  const filteredTransactions = transactions.filter(t =>
+  const getTransactionDirection = (tx) => {
+    if (!user) return 'debit';
+    if (tx.type === 'deposit' || tx.type === 'refund') return 'credit';
+    if (tx.type === 'withdrawal' || tx.type === 'purchase' || tx.type === 'bill') return 'debit';
+    if (tx.type === 'transfer') {
+      const recipientId = tx.recipientUserId?._id || tx.recipientUserId;
+      const senderId = tx.userId?._id || tx.userId;
+      if (recipientId === user._id) return 'credit';
+      if (senderId === user._id) return 'debit';
+    }
+    return 'debit';
+  }
+
+  const baseFiltered = transactions.filter(t =>
     t.id?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     t.userId?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     t.userId?.email?.toLowerCase().includes(searchTerm.toLowerCase())
   )
+  
+  const filteredTransactions = baseFiltered.filter(t => {
+    if (activeTab === 'all') return true;
+    const dir = getTransactionDirection(t);
+    if (activeTab === 'credits' && dir === 'credit') return true;
+    if (activeTab === 'debits' && dir === 'debit') return true;
+    return false;
+  })
 
   return (
     <Layout>
@@ -221,11 +239,42 @@ const Transactions = () => {
           </div>
         </div>
 
+        {/* Detail Tabs */}
+        <div className="flex bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-1 mb-4 overflow-x-auto">
+          {['all', 'credits', 'debits'].map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 px-4 py-3 text-sm font-bold uppercase tracking-widest rounded-lg whitespace-nowrap transition-all ${
+                activeTab === tab
+                  ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                  : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              {tab === 'all' ? 'All Transactions' : tab === 'credits' ? 'Credits (In)' : 'Debits (Out)'}
+            </button>
+          ))}
+        </div>
+
         {/* Transactions Table */}
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center py-16">
               <LoadingSpinner size="lg" />
+            </div>
+          ) : filteredTransactions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-center px-6">
+              <div className="w-20 h-20 bg-gray-100 dark:bg-gray-700 rounded-full flex items-center justify-center mb-4">
+                <Clock className="w-10 h-10 text-gray-400" />
+              </div>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">No Transactions Found</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 max-w-sm">
+                {activeTab === 'credits'
+                  ? 'You have not received any money yet.'
+                  : activeTab === 'debits'
+                  ? 'You have not sent any money yet.'
+                  : 'Your transaction history will appear here once you start making transactions.'}
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -238,72 +287,79 @@ const Transactions = () => {
                     <th className="text-left px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Risk Score</th>
                     <th className="text-left px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Location</th>
                     <th className="text-left px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Date & Time</th>
-                    {isAnalyst && <th className="text-left px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Actions</th>}
+                    <th className="text-left px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Receipt</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                  {filteredTransactions.map((transaction, index) => (
-                    <tr key={transaction._id || transaction.id || `txn-${index}`} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                  {filteredTransactions.map((transaction, index) => {
+                    const dir = getTransactionDirection(transaction)
+                    return (
+                    <tr key={transaction._id || transaction.id || `txn-${index}`} className="hover:bg-blue-50/30 dark:hover:bg-gray-700/50 transition-colors cursor-pointer">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className={`p-2 rounded-lg ${transaction.type === 'transfer' ? 'bg-blue-100 dark:bg-blue-900' : transaction.type === 'withdrawal' ? 'bg-orange-100 dark:bg-orange-900' : 'bg-green-100 dark:bg-green-900'}`}>
-                            <DollarSign className={`w-4 h-4 ${transaction.type === 'transfer' ? 'text-blue-600' : transaction.type === 'withdrawal' ? 'text-orange-600' : 'text-green-600'} dark:text-blue-400 dark:text-orange-400 dark:text-green-400`} />
+                          <div className={`p-2 rounded-lg ${dir === 'credit' ? 'bg-green-100 dark:bg-green-900/40' : 'bg-red-100 dark:bg-red-900/40'}`}>
+                            {dir === 'credit'
+                              ? <ArrowDownLeft className="w-4 h-4 text-green-600 dark:text-green-400" />
+                              : <ArrowUpRight className="w-4 h-4 text-red-500 dark:text-red-400" />
+                            }
                           </div>
                           <div>
-                            <p className="font-medium text-gray-900 dark:text-white">{transaction.id}</p>
-                            <p className="text-sm text-gray-500 dark:text-gray-400 capitalize">{transaction.type}</p>
+                            <p className="font-semibold text-gray-900 dark:text-white text-sm">{(transaction._id || transaction.id || '').toString().slice(-8).toUpperCase()}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">
+                              {transaction.type}
+                              {transaction.type === 'transfer' && dir === 'credit' && transaction.userId?.name ? ` from ${transaction.userId.name}` : ''}
+                              {transaction.type === 'transfer' && dir === 'debit' && transaction.recipientUserId?.name ? ` to ${transaction.recipientUserId.name}` : ''}
+                            </p>
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        <p className="font-semibold text-gray-900 dark:text-white">{formatCurrency(transaction.amount)}</p>
+                        <p className={`font-bold text-base ${dir === 'credit' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
+                          {dir === 'credit' ? '+' : '-'} {formatCurrency(transaction.amount)}
+                        </p>
+                        <p className={`text-xs font-medium mt-0.5 ${dir === 'credit' ? 'text-green-500' : 'text-red-400'}`}>
+                          {dir === 'credit' ? 'Money In' : 'Money Out'}
+                        </p>
                       </td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${getStatusColor(transaction.status)}`}>
                           {transaction.status === 'safe' && <Shield className="w-3 h-3 mr-1" />}
-                          {transaction.status === 'suspicious' && <AlertTriangle className="w-3 h-3 mr-1" />}
-                          {transaction.status === 'fraud' && <AlertTriangle className="w-3 h-3 mr-1" />}
+                          {(transaction.status === 'suspicious' || transaction.status === 'fraud') && <AlertTriangle className="w-3 h-3 mr-1" />}
                           <span className="capitalize">{transaction.status}</span>
                         </span>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-24 h-2 bg-gray-200 dark:bg-gray-600 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${getRiskColor(transaction.riskScore)}`}
-                              style={{ width: `${transaction.riskScore}%` }}
-                            />
+                            <div className={`h-full rounded-full ${getRiskColor(transaction.riskScore)}`} style={{ width: `${transaction.riskScore}%` }} />
                           </div>
-                          <span className={`font-semibold text-sm ${getRiskTextColor(transaction.riskScore)}`}>
-                            {transaction.riskScore}%
-                          </span>
+                          <span className={`font-semibold text-sm ${getRiskTextColor(transaction.riskScore)}`}>{transaction.riskScore}%</span>
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2 text-gray-600 dark:text-gray-300">
-                          <MapPin className="w-4 h-4 text-gray-400" />
-                          <span>{formatLocation(transaction.location)}</span>
+                          <MapPin className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                          <span className="text-sm">{formatLocation(transaction.location)}</span>
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                          <Clock className="w-4 h-4" />
-                          <span className="text-sm">{formatDate(transaction.timestamp)}</span>
+                          <Clock className="w-4 h-4 flex-shrink-0" />
+                          <span className="text-sm">{formatDate(transaction.timestamp || transaction.createdAt)}</span>
                         </div>
                       </td>
-                      {isAnalyst && (
-                        <td className="px-6 py-4">
-                          <button
-                            onClick={() => setSelectedTransaction(transaction)}
-                            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-600 rounded-lg transition-colors text-gray-600 dark:text-gray-300"
-                            title="View Details"
-                          >
-                            <Eye className="w-5 h-5" />
-                          </button>
-                        </td>
-                      )}
+                      <td className="px-6 py-4">
+                        <button
+                          onClick={() => setSelectedTransaction(transaction)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors text-sm font-medium"
+                          title="View Receipt"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Receipt
+                        </button>
+                      </td>
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
             </div>
@@ -336,116 +392,12 @@ const Transactions = () => {
           </div>
         </div>
 
-        {/* Transaction Detail Modal */}
+        {/* Receipt Modal */}
         {selectedTransaction && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl">
-              {/* Modal Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                <div>
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">Transaction Details</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{selectedTransaction.id}</p>
-                </div>
-                <button
-                  onClick={() => setSelectedTransaction(null)}
-                  className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
-                >
-                  <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
-                </button>
-              </div>
-
-              {/* Modal Content */}
-              <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
-                {/* Status & Risk Section */}
-                <div className="grid grid-cols-2 gap-4 mb-6">
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Status</p>
-                    <span className={`inline-flex items-center px-4 py-2 rounded-full text-sm font-semibold border ${getStatusColor(selectedTransaction.status)}`}>
-                      {selectedTransaction.status === 'safe' && <Shield className="w-4 h-4 mr-2" />}
-                      {selectedTransaction.status !== 'safe' && <AlertTriangle className="w-4 h-4 mr-2" />}
-                      <span className="capitalize">{selectedTransaction.status}</span>
-                    </span>
-                  </div>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Risk Score</p>
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-3 bg-gray-200 dark:bg-gray-600 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${getRiskColor(selectedTransaction.riskScore)}`}
-                          style={{ width: `${selectedTransaction.riskScore}%` }}
-                        />
-                      </div>
-                      <span className={`text-xl font-bold ${getRiskTextColor(selectedTransaction.riskScore)}`}>
-                        {selectedTransaction.riskScore}%
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Transaction Info */}
-                <div className="grid grid-cols-2 gap-4 mb-6">
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <DollarSign className="w-4 h-4" />
-                      <span className="text-sm">Amount</span>
-                    </div>
-                    <p className="text-2xl font-bold text-gray-900 dark:text-white">{formatCurrency(selectedTransaction.amount)}</p>
-                  </div>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <User className="w-4 h-4" />
-                      <span className="text-sm">Type</span>
-                    </div>
-                    <p className="text-xl font-semibold text-gray-900 dark:text-white capitalize">{selectedTransaction.type}</p>
-                  </div>
-                </div>
-
-                {/* Location & Device */}
-                <div className="grid grid-cols-2 gap-4 mb-6">
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <MapPin className="w-4 h-4" />
-                      <span className="text-sm">Location</span>
-                    </div>
-                    <p className="text-lg font-semibold text-gray-900 dark:text-white">{formatLocation(selectedTransaction.location)}</p>
-                  </div>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <Smartphone className="w-4 h-4" />
-                      <span className="text-sm">Device</span>
-                    </div>
-                    <p className="text-lg font-semibold text-gray-900 dark:text-white">{selectedTransaction.device || '---'}</p>
-                  </div>
-                </div>
-
-                {/* Timestamp */}
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4 mb-6">
-                  <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                    <Clock className="w-4 h-4" />
-                    <span className="text-sm">Date & Time</span>
-                  </div>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">{formatDate(selectedTransaction.timestamp)}</p>
-                </div>
-
-                {/* Fraud Indicators */}
-                {selectedTransaction.reasons && selectedTransaction.reasons.length > 0 && (
-                  <div className="bg-red-50 dark:bg-red-900/20 rounded-xl p-4 border border-red-200 dark:border-red-800">
-                    <div className="flex items-center gap-2 text-red-600 dark:text-red-400 mb-3">
-                      <AlertTriangle className="w-5 h-5" />
-                      <span className="font-semibold">Fraud Indicators</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {selectedTransaction.reasons.map((reason, index) => (
-                        <span key={index} className="px-3 py-1.5 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 rounded-lg text-sm font-medium">
-                          {reason}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <ReceiptModal 
+            transaction={selectedTransaction} 
+            onClose={() => setSelectedTransaction(null)} 
+          />
         )}
       </div>
     </Layout>

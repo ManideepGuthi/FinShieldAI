@@ -23,7 +23,7 @@ const transactionSchema = new mongoose.Schema({
   },
   paymentStatus: {
     type: String,
-    enum: ['initiated', 'processing', 'completed', 'failed', 'refunded', 'cancelled'],
+    enum: ['initiated', 'processing', 'completed', 'failed', 'refunded', 'cancelled', 'blocked'],
     default: 'initiated'
   },
   riskScore: {

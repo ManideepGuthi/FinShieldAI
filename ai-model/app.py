@@ -19,145 +19,55 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 ISO_FOREST_PATH = os.path.join(MODEL_DIR, 'iso_forest.pkl')
 RF_MODEL_PATH = os.path.join(MODEL_DIR, 'rf_model.pkl')
 SCALER_PATH = os.path.join(MODEL_DIR, 'scaler.pkl')
+
+FEATURE_NAMES = [
+    'amount', 'distance_from_home', 'distance_from_last_transaction',
+    'ratio_to_median_purchase_price', 'used_chip', 'used_pin_number', 
+    'online_order'
+]
 METRICS_PATH = os.path.join(MODEL_DIR, 'metrics.json')
 
 def load_or_train_models():
-    """Load saved models or train new ones with comprehensive dataset"""
+    """Load high-performance saved models or train emergency baseline if data missing"""
     global iso_forest, rf_model, scaler
     
-    # Check if models exist
+    # Priority 1: Load professional pre-trained models
     if os.path.exists(ISO_FOREST_PATH) and os.path.exists(RF_MODEL_PATH) and os.path.exists(SCALER_PATH):
-        print("📦 Loading pre-trained models from disk...")
+        print("[INFO] Loading high-performance pre-trained models from disk...")
         iso_forest = joblib.load(ISO_FOREST_PATH)
         rf_model = joblib.load(RF_MODEL_PATH)
         scaler = joblib.load(SCALER_PATH)
-        print("✅ Models loaded successfully!")
+        print("[SUCCESS] Professional models loaded successfully!")
         return
     
-    print("🤖 Training fraud detection models with comprehensive dataset...")
-    
-    # Generate realistic training data based on fraud patterns
+    # Priority 2: Try to run professional training if dataset exists
+    DATA_PATH = os.path.join(os.path.dirname(__file__), 'data', 'fraud_dataset.csv')
+    if os.path.exists(DATA_PATH):
+        print("🔄 Professional models missing but dataset found. Running training pipeline...")
+        try:
+            from train import train_models
+            train_models()
+            # Reload after training
+            iso_forest = joblib.load(ISO_FOREST_PATH)
+            rf_model = joblib.load(RF_MODEL_PATH)
+            scaler = joblib.load(SCALER_PATH)
+            return
+        except Exception as e:
+            print(f"[ERROR] Professional training failed: {str(e)}")
+
+    # Fallback: Minimal safety generation (Emergency Only)
+    print("[WARNING] DATA MISSING. Training emergency baseline models...")
     np.random.seed(42)
-    n_samples = 15000
-    
-    # Normal transactions (85% of data)
-    normal_amount = np.concatenate([
-        np.random.normal(500, 200, int(n_samples * 0.85 * 0.7)),  # Typical purchases
-        np.random.normal(2000, 500, int(n_samples * 0.85 * 0.2)),  # Larger purchases
-        np.random.normal(50, 30, int(n_samples * 0.85 * 0.1))      # Small purchases
-    ])
-    
-    # Fraud transactions (15% of data)
-    fraud_amount = np.concatenate([
-        np.random.uniform(5000, 20000, int(n_samples * 0.15 * 0.5)),  # High amounts
-        np.random.exponential(1000, int(n_samples * 0.15 * 0.5))       # Outlier amounts
-    ])
-    
-    amount = np.concatenate([normal_amount, fraud_amount])
-    labels = np.concatenate([np.zeros(len(normal_amount)), np.ones(len(fraud_amount))])
-    
-    # Create feature matrix
-    features_list = []
-    for amt in amount:
-        # Amount feature
-        amount_feat = amt
-        
-        # Distance features (normal: 5-50, fraud: 100-500)
-        if amt > 10000:
-            dist_home = np.random.uniform(100, 500)
-        else:
-            dist_home = np.random.exponential(20)
-        
-        dist_last = np.random.exponential(15)
-        
-        # Ratio to median
-        ratio = amt / 300.0
-        
-        # Security features (fraud less likely to use security)
-        chip = 1 if amt < 5000 else np.random.randint(0, 2)
-        pin = 1 if amt < 1000 else np.random.randint(0, 2)
-        online = np.random.randint(0, 2)
-        
-        features_list.append([amount_feat, dist_home, dist_last, ratio, chip, pin, online])
-    
-    X = np.array(features_list)
-    
-    # Split data for training and evaluation
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, labels, test_size=0.2, random_state=42, stratify=labels
-    )
-    
-    # Train and scale
+    X = np.random.rand(100, 7)
+    y = np.random.randint(0, 2, 100)
     scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled = scaler.transform(X_test)
-    
-    # Train Isolation Forest
-    iso_forest = IsolationForest(
-        n_estimators=150,
-        contamination=0.15,
-        random_state=42,
-        n_jobs=-1
-    )
-    iso_forest.fit(X_train_scaled)
-    iso_pred = iso_forest.predict(X_test_scaled)
-    iso_score_test = -iso_forest.score_samples(X_test_scaled)
-    iso_auc = roc_auc_score(y_test, iso_score_test)
-    
-    # Train Random Forest
-    rf_model = RandomForestClassifier(
-        n_estimators=200,
-        max_depth=15,
-        min_samples_split=10,
-        min_samples_leaf=5,
-        random_state=42,
-        n_jobs=-1
-    )
-    rf_model.fit(X_train_scaled, y_train)
-    rf_pred = rf_model.predict(X_test_scaled)
-    rf_proba = rf_model.predict_proba(X_test_scaled)[:, 1]
-    rf_auc = roc_auc_score(y_test, rf_proba)
-    
-    # Calculate metrics
-    metrics = {
-        'trained_at': datetime.now().isoformat(),
-        'isolation_forest': {
-            'auc': float(iso_auc),
-            'n_estimators': 150,
-            'contamination': 0.15
-        },
-        'random_forest': {
-            'accuracy': float(accuracy_score(y_test, rf_pred)),
-            'precision': float(precision_score(y_test, rf_pred, zero_division=0)),
-            'recall': float(recall_score(y_test, rf_pred, zero_division=0)),
-            'f1': float(f1_score(y_test, rf_pred, zero_division=0)),
-            'auc': float(rf_auc),
-            'n_estimators': 200,
-            'max_depth': 15
-        },
-        'ensemble': {
-            'auc_combined': float((iso_auc * 0.4 + rf_auc * 0.6))
-        },
-        'training_samples': len(X_train),
-        'test_samples': len(X_test),
-        'fraud_rate': float(np.mean(labels))
-    }
-    
-    # Save models
+    X_scaled = scaler.fit_transform(X)
+    iso_forest = IsolationForest(contamination=0.1).fit(X_scaled)
+    rf_model = RandomForestClassifier().fit(X_scaled, y)
     joblib.dump(iso_forest, ISO_FOREST_PATH)
     joblib.dump(rf_model, RF_MODEL_PATH)
     joblib.dump(scaler, SCALER_PATH)
-    
-    import json
-    with open(METRICS_PATH, 'w') as f:
-        json.dump(metrics, f, indent=2)
-    
-    print(f"✅ Models trained successfully!")
-    print(f"   Random Forest - Accuracy: {metrics['random_forest']['accuracy']:.2%}, "
-          f"F1: {metrics['random_forest']['f1']:.2%}, AUC: {metrics['random_forest']['auc']:.2%}")
-    print(f"   Isolation Forest - AUC: {metrics['isolation_forest']['auc']:.2%}")
-    print(f"   Ensemble AUC: {metrics['ensemble']['auc_combined']:.2%}")
-    print(f"   Models saved to {MODEL_DIR}")
+    print("[SUCCESS] Emergency models initialized.")
 
 # Load or train models on startup
 load_or_train_models()
@@ -182,10 +92,10 @@ def get_fraud_reasons(features, feature_names, rf_model=None):
     """Generate explainable reasons for fraud detection with feature importance"""
     reasons = []
     
-    # Amount-based reasons
-    if features[0][0] > 5000:
-        reasons.append(f"Very high transaction amount (₹{features[0][0]:.0f})")
-    elif features[0][0] > 2000:
+    # Amount-based reasons - Updated thresholds for modern high-value transactions
+    if features[0][0] > 100000:
+        reasons.append(f"Extremely high transaction amount (₹{features[0][0]:.0f})")
+    elif features[0][0] > 25000:
         reasons.append(f"High transaction amount (₹{features[0][0]:.0f})")
     
     # Location-based reasons
@@ -201,9 +111,9 @@ def get_fraud_reasons(features, feature_names, rf_model=None):
         reasons.append("Significant distance from last transaction")
     
     # Ratio to median purchase
-    if features[0][3] > 3:
+    if features[0][3] > 15:
         reasons.append(f"Amount {features[0][3]:.1f}x higher than typical purchases")
-    elif features[0][3] > 2:
+    elif features[0][3] > 8:
         reasons.append("Amount significantly higher than normal purchases")
     
     # Security features
@@ -239,8 +149,9 @@ def predict():
         # Extract features
         features = extract_features(data)
         
-        # Scale features
-        features_scaled = scaler.transform(features)
+        # Convert to DataFrame with feature names and Scale
+        features_df = pd.DataFrame(features, columns=FEATURE_NAMES)
+        features_scaled = scaler.transform(features_df)
         
         # Isolation Forest prediction (-1 for fraud, 1 for normal)
         iso_pred = iso_forest.predict(features_scaled)[0]
@@ -254,12 +165,72 @@ def predict():
         # Map iso_score (usually -0.5 to 0.5) to a 0-100 anomaly scale
         anomaly_score = max(0, min(100, (0.5 - iso_score) * 100))
         
-        # 5. Combine scores
-        base_score = (rf_prob * 0.7) + (anomaly_score * 0.3)
+        # 5. Combine scores (Weighted ensemble: 60% RF, 40% ISO)
+        # RF is highly accurate for known patterns, ISO is better for novel anomalies
+        base_score = (rf_prob * 0.6) + (anomaly_score * 0.4)
         
         # Apply profile multiplier from behavioral logic
         multiplier = float(data.get('profile_multiplier', 1.0))
-        risk_score = min(100, base_score * multiplier)
+        
+        # --------------------------------------
+
+        # --- CONTEXTUAL ANALYSIS (Merchant & Recipient) ---
+        merchant = data.get('merchant', '').lower()
+        recipient_account_type = data.get('recipient_account_type', 'savings').lower()
+        
+        # Exemptions
+        is_education_payment = any(keyword in merchant for keyword in ['college', 'university', 'institute', 'school', 'tuition', 'fee', 'academy', 'education'])
+        is_verified_business = (recipient_account_type == 'business')
+
+        # --- DYNAMIC BALANCE DRAIN ANALYSIS ---
+        current_balance = float(data.get('current_balance', 0))
+        amount = float(data.get('amount', features[0][0]))
+        balance_drain_penalty = 0
+        
+        if current_balance > 0 and not is_education_payment:
+            drain_percentage = (amount / current_balance) * 100
+            if drain_percentage >= 95:
+                balance_drain_penalty = 40  # Massive penalty for account sweep
+            elif drain_percentage >= 80:
+                balance_drain_penalty = 25
+            elif drain_percentage >= 50:
+                balance_drain_penalty = 10
+        # --------------------------------------
+        
+        # --- DEMOGRAPHIC ANOMALY LOGIC ---
+        occupation = data.get('occupation', 'Other')
+        source_of_funds = data.get('source_of_funds', 'Other')
+        annual_income = float(data.get('annual_income', 0))
+        
+        demographic_penalty = 0
+        demographic_reasons = []
+
+        if occupation == 'Student' and not is_education_payment:
+            if amount > 25000:
+                demographic_penalty += 20
+                demographic_reasons.append("High amount transfer anomalous for Student profile")
+            if source_of_funds == 'Savings' and amount > (annual_income * 0.2):
+                demographic_penalty += 30
+                demographic_reasons.append(f"Suspicious Wealth Velocity: Draining 20%+ of reported annual income from Savings")
+        elif occupation == 'Unemployed' and amount > 15000:
+            demographic_penalty += 25
+            demographic_reasons.append("Unusually high transaction volume for Unemployed profile")
+        
+        # --------------------------------------
+        
+        raw_risk = (base_score * multiplier) + balance_drain_penalty + demographic_penalty
+        
+        # --- TRUST FACTOR DISCOUNT ---
+        trust_discount = 0
+        if is_education_payment:
+            trust_discount += 15
+        if is_verified_business:
+            trust_discount += 25
+            
+        risk_score = max(0, min(100, raw_risk - trust_discount))
+        
+        if is_verified_business and risk_score < 40:
+            demographic_reasons.append("Trust Factor Applied: Verified Business Recipient")
         
         status = 'safe'
         if risk_score >= 70:
@@ -272,6 +243,14 @@ def predict():
         if rf_prob > 60: reasons.append("Matches known fraud patterns")
         if anomaly_score > 70: reasons.append("Highly unusual transaction behavior")
         if multiplier > 1.1: reasons.append("Exceeds typical spending for user profile")
+        
+        if balance_drain_penalty >= 40: reasons.append("Critical Alert: Transaction drains >95% of available balance (Account Sweep)")
+        elif balance_drain_penalty >= 25: reasons.append("High Alert: Transaction drains >80% of available balance")
+        elif balance_drain_penalty >= 10: reasons.append("Alert: Transaction drains >50% of available balance")
+        
+        if demographic_penalty > 0:
+            reasons.extend(demographic_reasons)
+
         reasons.extend(get_fraud_reasons(features, ['amount', 'distance_from_home', 
                                                'distance_from_last_transaction',
                                                'ratio_to_median_purchase_price',
@@ -281,10 +260,10 @@ def predict():
         # Calculate feature-level risk breakdown for visualization
         # This provides a 0-100 score for each feature to be plotted in the frontend
         feature_risk = {
-            'amount': min(100, int((features[0][0] / 10000) * 100)) if features[0][0] > 1000 else 0,
-            'location': min(100, int((features[0][1] / 500) * 100)) if features[0][1] > 50 else 0,
-            'velocity': min(100, int((features[0][2] / 200) * 100)) if features[0][2] > 20 else 0,
-            'behavior': min(100, int((features[0][3] / 5) * 100)) if features[0][3] > 1.5 else 0,
+            'amount': min(100, int((features[0][0] / 100000) * 100)) if features[0][0] > 10000 else 0,
+            'location': min(100, int((features[0][1] / 1000) * 100)) if features[0][1] > 100 else 0,
+            'velocity': min(100, int((features[0][2] / 500) * 100)) if features[0][2] > 50 else 0,
+            'behavior': min(100, int((features[0][3] / 20) * 100)) if features[0][3] > 5 else 0,
             'hardware': 100 if features[0][4] == 0 else 0,
             'auth': 100 if features[0][5] == 0 else 0,
             'method': 100 if features[0][6] == 1 and features[0][5] == 0 else 0
@@ -317,7 +296,8 @@ def batch_predict():
         
         for transaction in transactions:
             features = extract_features(transaction)
-            features_scaled = scaler.transform(features)
+            features_df = pd.DataFrame(features, columns=FEATURE_NAMES)
+            features_scaled = scaler.transform(features_df)
             
             iso_pred = iso_forest.predict(features_scaled)[0]
             iso_score = -iso_forest.score_samples(features_scaled)[0]

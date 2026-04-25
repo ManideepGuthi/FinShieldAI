@@ -4,6 +4,7 @@ import axios from 'axios'
 import { CreditCard, TrendingUp, TrendingDown, Send, Plus, Eye, EyeOff } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 import DepositModal from '../components/DepositModal'
+import PaymentModal from '../components/PaymentModal'
 import TransactionAnalytics from '../components/TransactionAnalytics'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 
@@ -11,6 +12,7 @@ const Wallet = () => {
   const [balance, setBalance] = useState(0)
   const [showBalance, setShowBalance] = useState(true)
   const [showDepositModal, setShowDepositModal] = useState(false)
+  const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [cardStats, setCardStats] = useState({
     income: 0,
     expense: 0,
@@ -121,7 +123,10 @@ const Wallet = () => {
             <p className="text-gray-600 dark:text-gray-400 mt-1">Manage your balance and transactions</p>
           </div>
           <div className="flex gap-3">
-            <button className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors">
+            <button 
+              onClick={() => setShowPaymentModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
+            >
               <Send className="w-4 h-4" />
               Send Money
             </button>
@@ -300,6 +305,17 @@ const Wallet = () => {
           <DepositModal
             onClose={() => setShowDepositModal(false)}
             onSuccess={handleDepositSuccess}
+          />
+        )}
+
+        {/* Payment Modal */}
+        {showPaymentModal && (
+          <PaymentModal
+            onClose={() => setShowPaymentModal(false)}
+            onSuccess={() => {
+              setShowPaymentModal(false)
+              fetchWalletData()
+            }}
           />
         )}
       </div>

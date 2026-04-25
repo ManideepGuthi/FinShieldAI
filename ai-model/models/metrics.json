@@ -1,23 +1,18 @@
 {
-  "trained_at": "2026-03-09T19:58:18.536006",
-  "isolation_forest": {
-    "auc": 0.797480174291939,
-    "n_estimators": 150,
-    "contamination": 0.15
-  },
-  "random_forest": {
-    "accuracy": 0.9226666666666666,
-    "precision": 0.957983193277311,
-    "recall": 0.5066666666666667,
-    "f1": 0.6627906976744186,
-    "auc": 0.8193202614379085,
-    "n_estimators": 200,
-    "max_depth": 15
-  },
-  "ensemble": {
-    "auc_combined": 0.8105842265795207
-  },
-  "training_samples": 12000,
-  "test_samples": 3000,
-  "fraud_rate": 0.15
+    "trained_at": "2026-04-17T10:35:05.832719",
+    "random_forest": {
+        "accuracy": 0.99485,
+        "f1_score": 0.9505758157389635,
+        "precision": 0.9137453874538746,
+        "recall": 0.9905,
+        "auc": 0.9996065526315789
+    },
+    "isolation_forest": {
+        "f1_score": 0.6788267192506778,
+        "auc": 0.9767051381578947
+    },
+    "dataset": {
+        "total_samples": 200000,
+        "fraud_rate": 0.05
+    }
 }

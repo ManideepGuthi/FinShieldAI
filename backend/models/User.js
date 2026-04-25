@@ -98,15 +98,15 @@ const userSchema = new mongoose.Schema({
   accountLimits: {
     dailyWithdrawalLimit: {
       type: Number,
-      default: 10000
+      default: 1500000
     },
     dailyTransferLimit: {
       type: Number,
-      default: 50000
+      default: 1500000
     },
     monthlyLimit: {
       type: Number,
-      default: 500000
+      default: 50000000
     },
     currentDailyUsage: {
       type: Number,

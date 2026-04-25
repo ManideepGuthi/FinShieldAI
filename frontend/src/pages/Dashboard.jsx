@@ -18,11 +18,13 @@ import {
   Wallet,
   RefreshCw,
   QrCode,
-  Scan
+  Scan,
+  ArrowDownLeft,
+  ArrowUpRight
 } from 'lucide-react'
 import {
-  AreaChart,
-  Area,
+  AreaChart, Area,
+  BarChart, Bar, Legend, Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -52,6 +54,7 @@ const Dashboard = () => {
   })
   const [securityData, setSecurityData] = useState({ score: 0, factors: [] })
   const [spendingTrend, setSpendingTrend] = useState([])
+  const [chartData, setChartData] = useState([])
   const [isFlipped, setIsFlipped] = useState(false)
   const [showCardModal, setShowCardModal] = useState(false)
   const [showQRModal, setShowQRModal] = useState(false)
@@ -115,15 +118,36 @@ const Dashboard = () => {
     try {
       const isAdmin = user.role === 'admin'
 
-      const [transactionsRes, alertsRes, summaryRes, trendsRes] = await Promise.all([
+      const [transactionsRes, alertsRes, summaryRes, trendsRes, fullHistoryRes] = await Promise.all([
         axios.get('/api/transactions?limit=5').catch(() => ({ data: { transactions: [] } })),
         axios.get('/api/alerts?limit=5').catch(() => ({ data: { alerts: [] } })),
         axios.get('/api/analytics/summary').catch(() => ({ data: {} })),
-        axios.get('/api/analytics/trends?days=7').catch(() => ({ data: { trends: [] } }))
+        axios.get('/api/analytics/trends?days=7').catch(() => ({ data: { trends: [] } })),
+        axios.get('/api/transactions?limit=50').catch(() => ({ data: { transactions: [] } }))
       ])
 
       setRecentTransactions(transactionsRes.data.transactions || [])
       setAlerts(alertsRes.data.alerts || [])
+
+      // Process Trends for Analytics Component
+      const fullHistory = fullHistoryRes.data.transactions || [];
+      const groupedData = fullHistory.reduce((acc, tx) => {
+        const date = new Date(tx.timestamp || tx.createdAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+        if (!acc[date]) acc[date] = { date, Credits: 0, Debits: 0 };
+        
+        let dir = 'debit';
+        if (tx.type === 'deposit' || tx.type === 'refund') dir = 'credit';
+        else if (tx.type === 'transfer') {
+          const recipientId = tx.recipientUserId?._id || tx.recipientUserId;
+          if (recipientId === user?._id) dir = 'credit';
+        }
+        
+        if (dir === 'credit') acc[date].Credits += tx.amount;
+        else acc[date].Debits += tx.amount;
+        
+        return acc;
+      }, {});
+      setChartData(Object.values(groupedData).sort((a,b) => new Date(a.date) - new Date(b.date)));
 
       // Process Trends
       const rawTrends = trendsRes.data.trends || []
@@ -177,6 +201,19 @@ const Dashboard = () => {
     return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
   }
 
+  const getTransactionDirection = (tx) => {
+    if (!user) return 'debit';
+    if (tx.type === 'deposit' || tx.type === 'refund') return 'credit';
+    if (tx.type === 'withdrawal' || tx.type === 'purchase' || tx.type === 'bill') return 'debit';
+    if (tx.type === 'transfer') {
+      const recipientId = tx.recipientUserId?._id || tx.recipientUserId;
+      const senderId = tx.userId?._id || tx.userId;
+      if (recipientId === user._id) return 'credit';
+      if (senderId === user._id) return 'debit';
+    }
+    return 'debit'; // Fallback
+  }
+
   const handleQRScanSuccess = (decodedText) => {
     // Format: finshield:ACC1234567890[:AMOUNT]
     if (decodedText.startsWith('finshield:')) {
@@ -202,9 +239,10 @@ const Dashboard = () => {
     try {
       const response = await axios.post('/api/transactions', {
         ...transferData,
+        amount: parseFloat(transferData.amount),
         type: 'transfer'
       })
-      setTransferStatus({ type: 'success', message: `Successfully transferred ₹${transferData.amount} to ${recipientAccount}` })
+      setTransferStatus({ type: 'success', message: `Successfully transferred ₹${transferData.amount} to ${transferData.recipientAccount}` })
       setTransferData({ amount: '', recipientAccount: '', cvv: '', transactionPin: '', merchant: 'P2P Transfer' })
       fetchDashboardData()
     } catch (error) {
@@ -310,37 +348,27 @@ const Dashboard = () => {
             <div className="flex items-center justify-between mb-6">
               <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Activity className="w-4 h-4 text-indigo-500" />
-                Spending Velocity
+                Financial Balance & Analytics
               </h3>
               <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
-                <button className="px-3 py-1 text-xs font-bold bg-white dark:bg-slate-700 shadow-sm rounded-md text-slate-900 dark:text-white">7D</button>
-                <button className="px-3 py-1 text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white">30D</button>
+                <button className="px-3 py-1 text-xs font-bold bg-white dark:bg-slate-700 shadow-sm rounded-md text-slate-900 dark:text-white">Insights</button>
               </div>
             </div>
             <div className="h-[300px] w-full mt-4">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={spendingTrend}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis
-                    dataKey="day"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#64748b', fontSize: 12 }}
-                    dy={10}
+                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#374151" opacity={0.2} />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} dy={10} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} tickFormatter={(val) => `₹${val/1000}k`} />
+                  <RechartsTooltip 
+                    cursor={{fill: 'transparent'}}
+                    contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', color: '#1f2937' }}
+                    formatter={(value) => formatCurrency(value)}
                   />
-                  <YAxis hide />
-                  <Tooltip
-                    contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="amount"
-                    stroke="#4f46e5"
-                    strokeWidth={2}
-                    fill="#4f46e5"
-                    fillOpacity={0.05}
-                  />
-                </AreaChart>
+                  <Legend iconType="circle" wrapperStyle={{ paddingTop: '20px' }}/>
+                  <Bar dataKey="Credits" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                  <Bar dataKey="Debits" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
@@ -478,10 +506,13 @@ const Dashboard = () => {
                 </div>
               )}
               <div className="mt-auto pt-4 border-t border-slate-100 dark:border-slate-800">
-                <button className="w-full btn-primary text-sm flex items-center justify-center gap-2 py-3">
+                <Link 
+                  to={user.role === 'admin' ? '/admin/logs' : '/transactions'}
+                  className="w-full btn-primary text-sm flex items-center justify-center gap-2 py-3"
+                >
                   {user.role === 'admin' ? 'View Platform Logs' : 'View Account Statement'}
                   <ArrowRight className="w-4 h-4" />
-                </button>
+                </Link>
               </div>
             </div>
           </div>
@@ -498,23 +529,28 @@ const Dashboard = () => {
               </Link>
             </div>
             <div className="space-y-1">
-              {recentTransactions.length > 0 ? recentTransactions.map((tx, i) => (
-                <div key={tx.id || i} className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+              {recentTransactions.length > 0 ? recentTransactions.map((tx, i) => {
+                const direction = getTransactionDirection(tx);
+                const isCredit = direction === 'credit';
+                return (
+                <div key={tx._id || tx.id || i} className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                      <CreditCard className="w-5 h-5 text-slate-500" />
+                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${isCredit ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400' : 'bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400'}`}>
+                      {isCredit ? <ArrowDownLeft className="w-5 h-5" /> : <ArrowUpRight className="w-5 h-5" />}
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white">{tx.description || `Transfer #${tx.id?.slice(0, 4) || '0000'}`}</p>
-                      <p className="text-xs text-slate-500">{new Date(tx.timestamp).toLocaleDateString()}</p>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white capitalize">{tx.type} {(tx.id || tx._id) ? `#${(tx.id || tx._id)?.toString().slice(-4)}` : ''}</p>
+                      <p className="text-xs text-slate-500">{new Date(tx.timestamp || tx.createdAt).toLocaleDateString()}</p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">{formatCurrency(tx.amount)}</p>
+                    <p className={`text-sm font-bold ${isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                      {isCredit ? '+' : '-'} {formatCurrency(tx.amount)}
+                    </p>
                     <span className={`inline-block w-2 h-2 rounded-full mt-1 ${tx.status === 'safe' ? 'bg-emerald-500' : tx.status === 'suspicious' ? 'bg-amber-500' : 'bg-rose-500'}`}></span>
                   </div>
                 </div>
-              )) : (
+              )}) : (
                 <p className="text-sm text-slate-500 text-center py-8">No recent activity.</p>
               )}
             </div>

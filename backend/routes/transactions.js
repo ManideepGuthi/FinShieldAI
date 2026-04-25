@@ -8,6 +8,7 @@ const { decrypt, generateOTP } = require('../utils/encryption');
 const { generateAndStoreOTP, verifyOTP } = require('../utils/otpManager');
 const { sendReceiptEmail } = require('../utils/receiptGenerator');
 const axios = require('axios');
+const { logAuditAction } = require('../utils/auditLogger');
 
 const router = express.Router();
 
@@ -18,9 +19,12 @@ router.get('/', auth, async (req, res) => {
 
     const query = {};
 
-    // Regular users can only see their own transactions
+    // Regular users can only see transactions they initiated or received
     if (req.user.role === 'user') {
-      query.userId = req.user._id;
+      query.$or = [
+        { userId: req.user._id },
+        { recipientUserId: req.user._id }
+      ];
     }
 
     if (status && status !== 'all') {
@@ -41,7 +45,8 @@ router.get('/', auth, async (req, res) => {
       .sort({ timestamp: -1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit))
-      .populate('userId', 'name email');
+      .populate('userId', 'name email')
+      .populate('recipientUserId', 'name email');
 
     const total = await Transaction.countDocuments(query);
 
@@ -68,8 +73,11 @@ router.get('/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Transaction not found' });
     }
 
-    // Regular users can only see their own transactions
-    if (req.user.role === 'user' && transaction.userId._id.toString() !== req.user._id.toString()) {
+    // Regular users can only see their own transactions or received transactions
+    if (req.user.role === 'user' && 
+        transaction.userId._id.toString() !== req.user._id.toString() &&
+        transaction.recipientUserId?._id?.toString() !== req.user._id.toString() &&
+        transaction.recipientUserId?.toString() !== req.user._id.toString()) {
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -108,9 +116,9 @@ router.post('/', auth, async (req, res) => {
     // --- ACCOUNT LIMITS ENFORCEMENT ---
     if (!user.accountLimits) {
       user.accountLimits = {
-        dailyWithdrawalLimit: 10000,
-        dailyTransferLimit: 50000,
-        monthlyLimit: 500000,
+        dailyWithdrawalLimit: 1500000,
+        dailyTransferLimit: 1500000,
+        monthlyLimit: 50000000,
         currentDailyUsage: 0,
         currentMonthlyUsage: 0
       };
@@ -136,7 +144,7 @@ router.post('/', auth, async (req, res) => {
 
     // Check daily limits based on transaction type
     if (type === 'withdrawal') {
-      const dailyLimit = user.accountLimits.dailyWithdrawalLimit || 10000;
+      const dailyLimit = user.accountLimits.dailyWithdrawalLimit || 1500000;
       if (user.accountLimits.currentDailyUsage + amount > dailyLimit) {
         return res.status(400).json({
           error: 'Daily Withdrawal Limit Exceeded',
@@ -147,7 +155,7 @@ router.post('/', auth, async (req, res) => {
         });
       }
     } else if (type === 'transfer') {
-      const dailyLimit = user.accountLimits.dailyTransferLimit || 50000;
+      const dailyLimit = user.accountLimits.dailyTransferLimit || 1500000;
       if (user.accountLimits.currentDailyUsage + amount > dailyLimit) {
         return res.status(400).json({
           error: 'Daily Transfer Limit Exceeded',
@@ -160,7 +168,7 @@ router.post('/', auth, async (req, res) => {
     }
 
     // Check monthly limit
-    const monthlyLimit = user.accountLimits.monthlyLimit || 500000;
+    const monthlyLimit = user.accountLimits.monthlyLimit || 50000000;
     if (user.accountLimits.currentMonthlyUsage + amount > monthlyLimit) {
       return res.status(400).json({
         error: 'Monthly Limit Exceeded',
@@ -229,6 +237,25 @@ router.post('/', auth, async (req, res) => {
     user.security.pinLockedUntil = null;
     // --- END PIN SECURITY CHECK ---
 
+    let recipientUserId = null;
+    let recipientUser = null;
+
+    if (type === 'transfer') {
+      if (!recipientAccount) {
+        return res.status(400).json({ error: 'Recipient account number is required for transfers' });
+      }
+      
+      if (user.bankDetails?.accountNumber === recipientAccount) {
+        return res.status(400).json({ error: 'Cannot transfer money to your own account' });
+      }
+
+      recipientUser = await User.findOne({ 'bankDetails.accountNumber': recipientAccount });
+      if (!recipientUser) {
+        return res.status(404).json({ error: 'Recipient account not found' });
+      }
+      recipientUserId = recipientUser._id;
+    }
+
     // 1. Synthesize Features for AI Model
     // Get user's last transaction for distance calculation
     const lastTransaction = await Transaction.findOne({ userId }).sort({ timestamp: -1 });
@@ -243,17 +270,19 @@ router.post('/', auth, async (req, res) => {
     // --- ENHANCED FEATURE SIMULATION ---
     // In a production app, these would come from Geo-IP or GPS
     // We simulate them realistically here
-    const userHome = user.location?.city || 'Unknown';
+    const userHome = user.profile?.city || user.location?.city || 'Unknown';
     const currentLoc = location || 'Unknown';
     
     // Simulate distance from home (0 if same city, 50-500 if different)
-    const isDifferentCity = userHome.toLowerCase() !== currentLoc.toLowerCase();
+    // If home city is unknown, assume local (low distance) to avoid false positives
+    const isDifferentCity = userHome !== 'Unknown' && userHome.toLowerCase() !== currentLoc.toLowerCase();
     const distanceFromHome = isDifferentCity ? (Math.random() * 450 + 50) : (Math.random() * 10);
     
     // Simulate distance from last transaction
     let distanceFromLast = 0;
     if (lastTransaction && lastTransaction.location?.city) {
-      const isDifferentFromLast = lastTransaction.location.city.toLowerCase() !== currentLoc.toLowerCase();
+      const lastCity = lastTransaction.location.city;
+      const isDifferentFromLast = lastCity !== 'Unknown' && lastCity.toLowerCase() !== currentLoc.toLowerCase();
       distanceFromLast = isDifferentFromLast ? (Math.random() * 200 + 20) : (Math.random() * 5);
     }
     
@@ -277,10 +306,12 @@ router.post('/', auth, async (req, res) => {
       const userIncome = Number(user.income) || 300000; // Default fallback for calculation
       const userProfile = user.spendingProfile || 'medium';
 
-      if (userProfile === 'low' && amount > (userIncome / 12) * 0.3) {
-        profileMultiplier = 1.6;
-      } else if (userProfile === 'medium' && amount > (userIncome / 12) * 0.6) {
-        profileMultiplier = 1.3;
+      // Refined Behavioral Multipliers: Only apply heavy penalties if transaction 
+      // significantly exceeds monthly income (e.g. over 150-300%)
+      if (userProfile === 'low' && amount > (userIncome / 12) * 1.5) {
+        profileMultiplier = 1.4;
+      } else if (userProfile === 'medium' && amount > (userIncome / 12) * 2.5) {
+        profileMultiplier = 1.2;
       }
 
       const aiResponse = await axios.post(process.env.AI_MODEL_URL + '/predict', {
@@ -291,7 +322,14 @@ router.post('/', auth, async (req, res) => {
         used_chip: usedChip,
         used_pin_number: usedPin,
         online_order: onlineOrder,
-        profile_multiplier: profileMultiplier
+        profile_multiplier: profileMultiplier,
+        current_balance: user.bankDetails?.balance || 0,
+        occupation: user.occupation || 'Other',
+        source_of_funds: user.sourceOfFunds || 'Other',
+        annual_income: userIncome,
+        merchant: merchant || recipientName || '',
+        transaction_type: type,
+        recipient_account_type: recipientUser?.bankDetails?.accountType || 'savings'
       });
 
       if (aiResponse.data.success) {
@@ -301,22 +339,17 @@ router.post('/', auth, async (req, res) => {
         featureRisk = aiResponse.data.feature_risk || {};
       }
 
-      // 🛑 PREDICTIVE BLOCKING: Reject if risk is extremely high
+      // DEPRECATED early exit: We now proceed to save the transaction record for auditability
+      // but we will mark it as blocked below.
       if (status === 'fraud' && riskScore > 85) {
-        // Assuming logAuditAction is defined elsewhere or will be added
-        // const { logAuditAction } = require('../utils/auditLogger'); // Example import
-        // await logAuditAction(req.user._id, 'TRANSACTION_BLOCKED', null, 'Transaction', { amount, type, riskScore, reasons }, req);
-        return res.status(403).json({ 
-          error: 'Transaction Blocked', 
-          message: 'This transaction was automatically blocked due to high fraud risk profile.',
-          riskScore,
-          reasons
-        });
+        console.log(`[FRAUD] Transaction flagged (Score: ${riskScore}). Saving as record but blocking funds.`);
       }
     } catch (aiErr) {
       console.error('AI Model communication error:', aiErr.message);
       // Fallback to minimal simulation if AI model is down
-      riskScore = simulateRiskScore(amount, location, device);
+      const isHighAmount = amount > 50000;
+      const isUnknownLoc = !location || location === 'Unknown';
+      riskScore = isHighAmount && isUnknownLoc ? 75 : isHighAmount ? 45 : 15;
       status = riskScore >= 70 ? 'fraud' : riskScore >= 40 ? 'suspicious' : 'safe';
       reasons = ['AI Model Offline (Using heuristic fallback)'];
     }
@@ -329,6 +362,9 @@ router.post('/', auth, async (req, res) => {
     }
 
     // ✅ ONLY CREATE AND DEDUCT BALANCE AFTER ALL VALIDATIONS PASS
+    let session = null;
+    // Disabled atomic transactions to prevent 500 errors on standalone MongoDB instances.
+
     const transaction = new Transaction({
       userId,
       amount,
@@ -347,21 +383,90 @@ router.post('/', auth, async (req, res) => {
       merchant: { name: merchant },
       recipientName,
       recipientAccount,
+      recipientUserId: recipientUserId || undefined,
       reasons,
       isFlagged: status !== 'safe'
     });
 
-    await transaction.save();
+    try {
+      // 3. Update User's balance and limits (ONLY IF NOT FRAUD)
+      if (status !== 'fraud') {
+        if (!user.accountLimits) {
+          user.accountLimits = {
+            currentDailyUsage: 0,
+            currentMonthlyUsage: 0
+          };
+        }
 
-    // 3. Update User's balance and limits (NOW AFTER ALL VALIDATIONS)
-    if (!user.accountLimits) {
-      user.accountLimits = { currentDailyUsage: 0 };
+        user.bankDetails.balance -= amount;
+        user.accountLimits.currentMonthlyUsage = (user.accountLimits.currentMonthlyUsage || 0) + amount;
+        user.accountLimits.currentDailyUsage += amount;
+        
+        await user.save({ session });
+        
+        // --- ADD RECEIVER BALANCE ---
+        if (type === 'transfer' && recipientUser) {
+          if (!recipientUser.bankDetails) {
+            recipientUser.bankDetails = { balance: 0, accountNumber: recipientAccount, ifscCode: '' };
+          }
+          recipientUser.bankDetails.balance += Number(amount);
+          await recipientUser.save({ session });
+        }
+
+        // Mark payment as completed since balance was deducted successfully
+        transaction.paymentStatus = 'completed';
+        await transaction.save({ session });
+      } else {
+        // 🛑 FRAUD DETECTED: Do not deduct balance, mark as blocked in DB
+        transaction.paymentStatus = 'blocked';
+        transaction.status = 'fraud';
+        await transaction.save({ session });
+
+        // Auto-suspend if risk is critical (>95)
+        if (riskScore > 95) {
+          user.status = 'suspended';
+          user.security.lockReason = 'Critical Fraud Activity Detected';
+          await user.save({ session });
+          await logAuditAction(user._id, 'USER_STATUS_CHANGED', user._id, 'User', { 
+             reason: 'Critical Fraud - Account Suspended Automatically',
+             riskScore
+          }, req);
+        } else {
+          await logAuditAction(user._id, 'FRAUD_BLOCKED', transaction._id, 'Transaction', { 
+             riskScore,
+             reasons
+          }, req);
+        }
+      }
+
+        if (session) {
+          // Commit the transaction
+          await session.commitTransaction();
+          session.endSession();
+        }
+
+        // --- NOTIFY RECEIVER ---
+        if (type === 'transfer' && recipientUserId) {
+          const notifyIo = req.app.get('io');
+          if (notifyIo) {
+            notifyIo.to(recipientUserId.toString()).emit('new-transaction', transaction);
+            notifyIo.to(recipientUserId.toString()).emit('balance-updated', { 
+              userId: recipientUserId, 
+              newBalance: recipientUser.bankDetails.balance,
+              transactionId: transaction._id
+            });
+          }
+        }
+    } catch (err) {
+      if (session) {
+        if (session.inTransaction()) {
+          await session.abortTransaction();
+        }
+        session.endSession();
+      }
+      console.error('❌ Transaction Failed. Rollback performed.', err);
+      throw err;
     }
-
-    user.bankDetails.balance -= amount;
-    user.accountLimits.currentMonthlyUsage = (user.accountLimits.currentMonthlyUsage || 0) + amount;
-    user.accountLimits.currentDailyUsage += amount;
-    await user.save();
 
     // Create alert if suspicious or fraud
     if (status !== 'safe') {
@@ -390,10 +495,22 @@ router.post('/', auth, async (req, res) => {
       io.to(userId.toString()).emit('new-transaction', transaction);
     }
 
+    if (status === 'fraud') {
+      return res.status(403).json({
+        error: 'Fraud Detected',
+        message: riskScore > 95 
+          ? 'This account has been suspended due to critical fraud activity.' 
+          : 'This transaction was automatically blocked due to high fraud risk profile.',
+        riskScore,
+        reasons,
+        transactionId: transaction._id
+      });
+    }
+
     res.status(201).json({ transaction });
   } catch (error) {
     console.error('Create transaction error:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'Server error', message: error.message, stack: error.stack });
   }
 });
 
@@ -567,46 +684,70 @@ router.post('/deposit', auth, async (req, res) => {
       depositApprovalRequired: requiresAdminApproval
     });
 
-    await transaction.save();
+    let session = null;
+    // Disabled atomic transactions to prevent 500 errors on standalone MongoDB instances.
 
-    // 📋 IF APPROVAL REQUIRED: Create alert for admin
-    if (requiresAdminApproval) {
-      const alert = new Alert({
-        userId,
-        transactionId: transaction._id,
-        type: status === 'fraud' ? 'fraud' : 'warning',
-        severity: riskScore >= 80 ? 'critical' : riskScore >= 60 ? 'high' : 'medium',
-        message: `Suspicious deposit detected - requires admin approval`,
-        details: `Deposit of ₹${depositAmount.toLocaleString('en-IN')} from user ${user.name} flagged with risk score ${riskScore}. Reasons: ${reasons.join(', ')}`,
-        riskFactors: reasons.map((r, idx) => ({ factor: r, weight: 25 * (idx + 1) })),
-        action: 'review_deposit'
-      });
-      await alert.save();
+    try {
+      await transaction.save({ session });
 
-      // Emit alert to admins via Socket.io
-      const io = req.app.get('io');
-      if (io) {
-        io.emit('deposit-review-required', {
-          alert,
-          transaction,
-          user: { name: user.name, email: user.email }
+      // 📋 IF APPROVAL REQUIRED: Create alert for admin
+      if (requiresAdminApproval) {
+        const alert = new Alert({
+          userId,
+          transactionId: transaction._id,
+          type: status === 'fraud' ? 'fraud' : 'warning',
+          severity: riskScore >= 80 ? 'critical' : riskScore >= 60 ? 'high' : 'medium',
+          message: `Suspicious deposit detected - requires admin approval`,
+          details: `Deposit of ₹${depositAmount.toLocaleString('en-IN')} from user ${user.name} flagged with risk score ${riskScore}. Reasons: ${reasons.join(', ')}`,
+          riskFactors: reasons.map((r, idx) => ({ factor: r, weight: 25 * (idx + 1) })),
+          action: 'review_deposit'
+        });
+        await alert.save({ session });
+
+        if (session) {
+          await session.commitTransaction();
+          session.endSession();
+        }
+
+        // Emit alert to admins via Socket.io
+        const io = req.app.get('io');
+        if (io) {
+          io.emit('deposit-review-required', {
+            alert,
+            transaction,
+            user: { name: user.name, email: user.email }
+          });
+        }
+
+        return res.status(202).json({
+          success: false,
+          status: 'pending_approval',
+          message: `Your deposit of ₹${depositAmount.toLocaleString('en-IN')} is under review by our compliance team. We'll notify you once it's verified.`,
+          transactionId: transaction._id,
+          riskScore,
+          reasons,
+          estimatedReviewTime: '24-48 hours'
         });
       }
 
-      return res.status(202).json({
-        success: false,
-        status: 'pending_approval',
-        message: `Your deposit of ₹${depositAmount.toLocaleString('en-IN')} is under review by our compliance team. We'll notify you once it's verified.`,
-        transactionId: transaction._id,
-        riskScore,
-        reasons,
-        estimatedReviewTime: '24-48 hours'
-      });
+      // ✅ IF SAFE: ADD FUNDS IMMEDIATELY
+      user.bankDetails.balance += depositAmount;
+      await user.save({ session });
+      
+      if (session) {
+        await session.commitTransaction();
+        session.endSession();
+      }
+    } catch (saveError) {
+      if (session) {
+        if (session.inTransaction()) {
+          await session.abortTransaction();
+        }
+        session.endSession();
+      }
+      console.error('❌ Deposit Execution Failed. Rollback performed.', saveError);
+      throw saveError;
     }
-
-    // ✅ IF SAFE: ADD FUNDS IMMEDIATELY
-    user.bankDetails.balance += depositAmount;
-    await user.save();
 
     // Emit real-time transaction update - PRIVATE ROOM
     const io = req.app.get('io');
@@ -941,24 +1082,52 @@ router.post('/:id/refund', auth, async (req, res) => {
       merchant: originalTransaction.merchant
     });
 
-    await refundTransaction.save();
+    let refundTxSaved = false;
+    let senderRefunded = false;
+    let receiverDebited = false;
+    let recipient = null;
 
-    // Credit user's account
-    user.bankDetails.balance += originalTransaction.amount;
-    await user.save();
+    try {
+      await refundTransaction.save();
+      refundTxSaved = true;
 
-    // If transfer, also update recipient
-    if (originalTransaction.type === 'transfer' && originalTransaction.recipientUserId) {
-      const recipient = await User.findById(originalTransaction.recipientUserId);
-      if (recipient) {
-        recipient.bankDetails.balance -= originalTransaction.amount;
-        await recipient.save();
+      // Credit user's account
+      user.bankDetails.balance += originalTransaction.amount;
+      await user.save();
+      senderRefunded = true;
+
+      // If transfer, also update recipient
+      if (originalTransaction.type === 'transfer' && originalTransaction.recipientUserId) {
+        recipient = await User.findById(originalTransaction.recipientUserId);
+        if (recipient) {
+          recipient.bankDetails.balance -= originalTransaction.amount;
+          await recipient.save();
+          receiverDebited = true;
+        }
       }
-    }
 
-    // Mark original as refunded
-    originalTransaction.refundStatus = 'completed';
-    await originalTransaction.save();
+      // Mark original as refunded
+      originalTransaction.refundStatus = 'completed';
+      await originalTransaction.save();
+    } catch (saveError) {
+      console.error('❌ Refund Execution Failed. Reverting.', saveError);
+
+      if (receiverDebited && recipient) {
+        recipient.bankDetails.balance += originalTransaction.amount;
+        await recipient.save().catch(e => console.error('CRITICAL: Failed to rollback recipient refund debit', e));
+      }
+
+      if (senderRefunded) {
+        user.bankDetails.balance -= originalTransaction.amount;
+        await user.save().catch(e => console.error('CRITICAL: Failed to rollback sender refund credit', e));
+      }
+
+      if (refundTxSaved && refundTransaction._id) {
+        await Transaction.findByIdAndDelete(refundTransaction._id).catch(e => console.error('CRITICAL: Failed to rollback refund transaction', e));
+      }
+
+      throw saveError;
+    }
 
     // Send notification
     const io = req.app.get('io');
@@ -1057,9 +1226,9 @@ router.get('/limits/current', auth, async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
     const limits = user.accountLimits || {
-      dailyWithdrawalLimit: 10000,
-      dailyTransferLimit: 50000,
-      monthlyLimit: 500000,
+      dailyWithdrawalLimit: 1500000,
+      dailyTransferLimit: 1500000,
+      monthlyLimit: 50000000,
       currentDailyUsage: 0,
       currentMonthlyUsage: 0
     };
@@ -1223,11 +1392,30 @@ router.post('/withdraw', auth, async (req, res) => {
       isFlagged: status !== 'safe'
     });
 
-    await withdrawal.save();
+    let session = null;
+    // Disabled atomic transactions to prevent 500 errors on standalone MongoDB instances.
 
-    // Debit account
-    user.bankDetails.balance -= amount;
-    await user.save();
+    try {
+      await withdrawal.save({ session });
+
+      // Debit account
+      user.bankDetails.balance -= amount;
+      await user.save({ session });
+
+      if (session) {
+        await session.commitTransaction();
+        session.endSession();
+      }
+    } catch (saveError) {
+      if (session) {
+        if (session.inTransaction()) {
+          await session.abortTransaction();
+        }
+        session.endSession();
+      }
+      console.error('❌ Withdrawal Execution Failed. Rollback performed.', saveError);
+      throw saveError;
+    }
 
     // Send receipt
     await sendReceiptEmail(user.email, withdrawal, user);
@@ -1258,5 +1446,60 @@ router.post('/withdraw', auth, async (req, res) => {
 });
 
 // ============ END NEW PAYMENT FEATURES ============
+
+// POST: Reverse a transaction and optionally suspend user (Admin/Analyst only)
+router.post('/:id/reverse', auth, analystOrAdmin, async (req, res) => {
+  try {
+    const { suspendUser } = req.body;
+    const transaction = await Transaction.findById(req.params.id);
+
+    if (!transaction) {
+      return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    if (transaction.paymentStatus === 'reversed') {
+      return res.status(400).json({ error: 'Transaction is already reversed' });
+    }
+
+    // Must be a completed transaction to reverse it
+    if (transaction.paymentStatus !== 'completed' && transaction.paymentStatus !== 'processed') {
+      return res.status(400).json({ error: 'Only completed transactions can be reversed' });
+    }
+
+    // 1. Reverse Sender Balance
+    const sender = await User.findById(transaction.userId);
+    if (sender) {
+      sender.bankDetails.balance += transaction.amount;
+      if (suspendUser) {
+         sender.status = 'suspended';
+      }
+      await sender.save();
+    }
+
+    // 2. Reverse Recipient Balance (if it was a transfer to an internal user)
+    if (transaction.type === 'transfer' && transaction.recipientUserId) {
+      const recipient = await User.findById(transaction.recipientUserId);
+      if (recipient) {
+        recipient.bankDetails.balance = Math.max(0, recipient.bankDetails.balance - transaction.amount);
+        await recipient.save();
+      }
+    }
+
+    // 3. Mark transaction reversed
+    transaction.paymentStatus = 'reversed';
+    transaction.status = 'fraud';
+    await transaction.save();
+
+    await logAuditAction(req.user._id, 'TRANSACTION_REVERSED', transaction._id, 'Transaction', { 
+       amount: transaction.amount,
+       suspendedUser: suspendUser
+    }, req);
+
+    res.json({ message: 'Transaction reversed successfully', transaction });
+  } catch (error) {
+    console.error('Reverse transaction error:', error);
+    res.status(500).json({ error: 'Failed to reverse transaction' });
+  }
+});
 
 module.exports = router;

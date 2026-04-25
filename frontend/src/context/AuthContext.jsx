@@ -120,6 +120,12 @@ export const AuthProvider = ({ children }) => {
     return response.data
   }
 
+  const updateBankDetails = async (data) => {
+    const response = await axios.put('/api/auth/bank-details', data)
+    setUser({ ...user, ...response.data }) // Update local user state with new limits/details
+    return response.data
+  }
+
   const setTransactionPin = async (pin, password) => {
     const response = await axios.post('/api/auth/set-pin', { pin, password })
     // Refresh user to get any status updates (e.g. security block reset)
@@ -136,6 +142,7 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     updateProfile,
+    updateBankDetails,
     setTransactionPin,
     fetchUser,
     isAuthenticated: !!user,

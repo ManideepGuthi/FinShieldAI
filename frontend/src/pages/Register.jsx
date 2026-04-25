@@ -41,7 +41,8 @@ const Register = () => {
     initialBalance: '',
     occupation: 'Private Sector',
     employerName: '',
-    sourceOfFunds: 'Salary'
+    sourceOfFunds: 'Salary',
+    accountType: 'savings'
   })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
@@ -108,8 +109,12 @@ const Register = () => {
     setLoading(true)
 
     try {
-      await register(formData)
-      setIsVerified(true)
+      const userData = await register(formData)
+      if (userData.status === 'active') {
+        navigate('/dashboard')
+      } else {
+        setIsVerified(true)
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed')
     } finally {
@@ -341,7 +346,7 @@ const Register = () => {
                         type="text"
                         value={formData.panNumber}
                         onChange={(e) => setFormData({ ...formData, panNumber: e.target.value })}
-                        className="input-standard pl-10 h-12 uppercase"
+                        className="input-standard input-icon-left h-12 uppercase"
                         placeholder="ABCDE1234F"
                         required
                       />
@@ -358,7 +363,7 @@ const Register = () => {
                         maxLength={12}
                         value={formData.aadharNumber}
                         onChange={(e) => setFormData({ ...formData, aadharNumber: e.target.value.replace(/\D/g, '') })}
-                        className="input-standard pl-10 h-12"
+                        className="input-standard input-icon-left h-12"
                         placeholder="12-Digit Identity Number"
                         required
                       />
@@ -472,6 +477,26 @@ const Register = () => {
                           className={`h-12 rounded-xl border-2 font-bold text-sm transition-all capitalize ${formData.spendingProfile === p ? 'border-primary bg-primary/5 text-primary' : 'border-slate-100 dark:border-slate-800 text-slate-400 hover:border-slate-200'}`}
                         >
                           {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-1.5 pt-2">
+                    <label className="text-[12px] font-bold text-slate-400 uppercase tracking-widest ml-1">Account Tier / Type</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[
+                        { id: 'savings', label: 'Personal (Savings)', desc: 'Standard usage' },
+                        { id: 'business', label: 'Institutional (Business)', desc: 'For verified entities' }
+                      ].map(type => (
+                        <button
+                          key={type.id}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, accountType: type.id })}
+                          className={`p-3 rounded-xl border-2 text-left transition-all ${formData.accountType === type.id ? 'border-primary bg-primary/5' : 'border-slate-100 dark:border-slate-800'}`}
+                        >
+                          <div className={`text-xs font-bold ${formData.accountType === type.id ? 'text-primary' : 'text-slate-600 dark:text-slate-300'}`}>{type.label}</div>
+                          <div className="text-[10px] text-slate-400 font-medium mt-0.5">{type.desc}</div>
                         </button>
                       ))}
                     </div>

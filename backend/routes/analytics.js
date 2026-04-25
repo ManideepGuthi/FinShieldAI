@@ -392,11 +392,15 @@ router.get('/wallet/stats', auth, async (req, res) => {
       }
     ]);
 
+    const income = stats.find(s => s._id === 'deposit')?.total || 0;
+    const expense = stats.find(s => s._id === 'purchase' || s._id === 'bill')?.total || 0;
+    const transfers = stats.find(s => s._id === 'transfer' || s._id === 'withdrawal')?.total || 0;
+
     const result = {
-      income: stats.find(s => s._id === 'deposit')?.total || 0,
-      expense: stats.find(s => s._id === 'purchase' || s._id === 'bill')?.total || 0,
-      transfers: stats.find(s => s._id === 'transfer' || s._id === 'withdrawal')?.total || 0,
-      savings: 0 // Placeholder for savings logic
+      income,
+      expense,
+      transfers,
+      savings: Math.max(0, income - (expense + transfers))
     };
 
     res.json(result);

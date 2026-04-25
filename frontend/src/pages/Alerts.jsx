@@ -31,7 +31,12 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell
+  Cell,
+  Radar,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis
 } from 'recharts'
 
 // Helper function to normalize alert data from both API and demo formats
@@ -129,64 +134,7 @@ const Alerts = () => {
       setAlerts((response.data.alerts || []).map(normalizeAlert))
     } catch (error) {
       console.error('Error fetching alerts:', error)
-      // Demo data
-      setAlerts([
-        {
-          id: 'ALT001',
-          type: 'fraud',
-          severity: 'high',
-          message: 'Suspicious transaction of $25,000 detected',
-          transactionId: 'TXN006',
-          userId: 'USR004',
-          status: 'pending',
-          timestamp: '2024-01-15T14:30:00Z',
-          details: 'Transaction from Nigeria with unknown device'
-        },
-        {
-          id: 'ALT002',
-          type: 'warning',
-          severity: 'medium',
-          message: 'Unusual spending pattern detected',
-          transactionId: 'TXN004',
-          userId: 'USR003',
-          status: 'investigating',
-          timestamp: '2024-01-15T12:00:00Z',
-          details: 'User made multiple high-value transactions in different locations'
-        },
-        {
-          id: 'ALT003',
-          type: 'fraud',
-          severity: 'high',
-          message: 'Multiple failed login attempts',
-          transactionId: null,
-          userId: 'USR005',
-          status: 'resolved',
-          timestamp: '2024-01-15T10:00:00Z',
-          details: 'Account temporarily locked due to suspicious activity'
-        },
-        {
-          id: 'ALT004',
-          type: 'warning',
-          severity: 'low',
-          message: 'New device detected for user',
-          transactionId: null,
-          userId: 'USR001',
-          status: 'pending',
-          timestamp: '2024-01-14T20:00:00Z',
-          details: 'User logged in from a new Android device'
-        },
-        {
-          id: 'ALT005',
-          type: 'info',
-          severity: 'low',
-          message: 'Account settings changed',
-          transactionId: null,
-          userId: 'USR002',
-          status: 'resolved',
-          timestamp: '2024-01-14T15:00:00Z',
-          details: 'User changed their email address'
-        }
-      ])
+      setAlerts([])
     } finally {
       setLoading(false)
     }
@@ -205,6 +153,30 @@ const Alerts = () => {
       }
     } catch (error) {
       console.error('Error updating alert:', error)
+    }
+  }
+
+  const handleReverse = async (alert) => {
+    if (!window.confirm('Are you sure you want to REVERSE this transaction and SUSPEND the user account? This action cannot be undone.')) {
+      return
+    }
+
+    try {
+      const response = await axios.post(`/api/transactions/${alert.transactionId}/reverse`, {
+        suspendUser: true
+      })
+      
+      if (response.data.transaction) {
+        // Mark alert as resolved after successful reversal
+        await handleStatusUpdate(alert._id, 'resolved', {
+          action: 'Reversal & Suspension',
+          notes: 'Transaction reversed and user account suspended due to confirmed fraud.'
+        })
+        alert('Transaction reversed and account suspended successfully.')
+      }
+    } catch (error) {
+      console.error('Error reversing transaction:', error)
+      alert(error.response?.data?.error || 'Failed to reverse transaction')
     }
   }
 
@@ -273,11 +245,13 @@ const Alerts = () => {
     return '---'
   }
 
-  const filteredAlerts = alerts.filter(alert =>
-    alert.message.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    alert.userId.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    alert.userId.email.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  const filteredAlerts = alerts.filter(alert => {
+    const msg = (alert.message || '').toLowerCase()
+    const name = (alert.userId?.name || '').toLowerCase()
+    const email = (alert.userId?.email || '').toLowerCase()
+    const term = searchTerm.toLowerCase()
+    return msg.includes(term) || name.includes(term) || email.includes(term)
+  })
 
   return (
     <Layout>
@@ -478,225 +452,157 @@ const Alerts = () => {
 
         {/* Alert Detail Modal */}
         {selectedAlert && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-hidden shadow-2xl">
-              {/* Modal Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                <div>
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">Alert Details</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{selectedAlert.id}</p>
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div style={{display:'flex',flexDirection:'row',maxWidth:860,width:'100%',maxHeight:'90vh',background:'linear-gradient(145deg,#0f172a,#1a2236)',border:'1px solid rgba(99,102,241,0.22)',borderRadius:24,boxShadow:'0 40px 100px rgba(0,0,0,0.7)',overflow:'hidden',animation:'alertIn 0.35s cubic-bezier(0.34,1.4,0.64,1)'}}>
+              <style>{`@keyframes alertIn{from{transform:scale(0.88) translateY(20px);opacity:0}to{transform:scale(1) translateY(0);opacity:1}}`}</style>
+
+              {/* LEFT HERO PANEL */}
+              <div style={{width:250,flexShrink:0,background:selectedAlert.type==='fraud'?'linear-gradient(160deg,#7f1d1d,#dc2626 60%,#b91c1c)':selectedAlert.type==='warning'?'linear-gradient(160deg,#78350f,#d97706 60%,#b45309)':'linear-gradient(160deg,#1e3a5f,#3b82f6 60%,#2563eb)',display:'flex',flexDirection:'column',justifyContent:'space-between',padding:'28px 22px 24px',position:'relative',overflow:'hidden'}}>
+                <div style={{position:'absolute',top:-40,right:-40,width:130,height:130,borderRadius:'50%',background:'rgba(255,255,255,0.07)'}}/>
+                <div style={{position:'absolute',bottom:-30,left:-30,width:90,height:90,borderRadius:'50%',background:'rgba(255,255,255,0.05)'}}/>
+                <div style={{position:'relative'}}>
+                  <div style={{display:'flex',alignItems:'center',gap:7,marginBottom:18}}>
+                    <Shield size={14} color="rgba(255,255,255,0.75)"/>
+                    <span style={{fontSize:10,color:'rgba(255,255,255,0.7)',letterSpacing:2.5,fontWeight:700,textTransform:'uppercase'}}>FinShield AI</span>
+                  </div>
+                  <h2 style={{margin:'0 0 6px',fontSize:20,fontWeight:800,color:'#fff',lineHeight:1.2}}>Alert<br/>Details</h2>
+                  <p style={{margin:0,fontSize:11,color:'rgba(255,255,255,0.55)'}}>{formatDate(selectedAlert.timestamp)}</p>
                 </div>
-                <button
-                  onClick={() => {
-                    setSelectedAlert(null)
-                    setUserResponse(null)
-                  }}
-                  className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
-                >
-                  <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
-                </button>
+                <div style={{position:'relative',textAlign:'center',padding:'16px 0'}}>
+                  <div style={{width:64,height:64,borderRadius:'50%',background:'rgba(255,255,255,0.15)',display:'flex',alignItems:'center',justifyContent:'center',margin:'0 auto 12px'}}>
+                    {selectedAlert.type==='fraud'?<XCircle size={32} color="#fff"/>:selectedAlert.type==='warning'?<AlertTriangle size={32} color="#fff"/>:<Info size={32} color="#fff"/>}
+                  </div>
+                  <p style={{margin:'0 0 4px',fontSize:18,fontWeight:800,color:'#fff',textTransform:'capitalize'}}>{selectedAlert.type}</p>
+                  <span style={{display:'inline-block',fontSize:11,fontWeight:700,textTransform:'uppercase',background:'rgba(255,255,255,0.18)',color:'#fff',borderRadius:999,padding:'3px 12px',letterSpacing:1}}>{selectedAlert.severity} severity</span>
+                </div>
+                <div style={{position:'relative'}}>
+                  <div style={{background:'rgba(0,0,0,0.2)',borderRadius:10,padding:'10px 14px',marginBottom:8}}>
+                    <p style={{margin:'0 0 2px',fontSize:10,color:'rgba(255,255,255,0.45)',textTransform:'uppercase',letterSpacing:1}}>Status</p>
+                    <div style={{display:'flex',alignItems:'center',gap:6,color:'#fff'}}>{getStatusIcon(selectedAlert.status)}<p style={{margin:0,fontSize:14,fontWeight:700,color:'#fff',textTransform:'capitalize'}}>{selectedAlert.status}</p></div>
+                  </div>
+                  <div style={{background:'rgba(0,0,0,0.2)',borderRadius:10,padding:'10px 14px'}}>
+                    <p style={{margin:'0 0 2px',fontSize:10,color:'rgba(255,255,255,0.45)',textTransform:'uppercase',letterSpacing:1}}>User</p>
+                    <p style={{margin:0,fontSize:14,fontWeight:700,color:'#fff'}}>{selectedAlert.userId?.name||'—'}</p>
+                  </div>
+                </div>
               </div>
 
-              {/* Modal Content */}
-              <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
-                {/* Status Row */}
-                <div className="flex items-center gap-2 mb-6 flex-wrap">
-                  <span className={`inline-flex items-center px-3 py-1.5 rounded-lg text-sm font-semibold border ${getSeverityColor(selectedAlert.severity)} capitalize`}>
-                    {selectedAlert.severity} severity
-                  </span>
-                  <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border ${getStatusColor(selectedAlert.status)} capitalize`}>
-                    {getStatusIcon(selectedAlert.status)}
-                    <span className="capitalize">{selectedAlert.status}</span>
-                  </span>
-                </div>
-
-                {/* Message */}
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4 mb-4">
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Message</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">{selectedAlert.message}</p>
-                </div>
-
-                {/* Details */}
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4 mb-4">
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Details</p>
-                  <p className="text-gray-900 dark:text-white">{selectedAlert.details}</p>
-                </div>
-
-                {/* Info Grid */}
-                <div className="grid grid-cols-2 gap-3 mb-6">
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <User className="w-4 h-4" />
-                      <span className="text-sm">User</span>
-                    </div>
-                    <p className="font-semibold text-gray-900 dark:text-white truncate" title={selectedAlert.userId.email}>
-                      {selectedAlert.userId.name}
-                    </p>
+              {/* RIGHT DETAIL PANEL */}
+              <div style={{flex:1,display:'flex',flexDirection:'column',minWidth:0}}>
+                {/* Top bar */}
+                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'18px 22px 0'}}>
+                  <div>
+                    <p style={{margin:0,fontSize:10,color:'#475569',fontWeight:700,letterSpacing:1.5,textTransform:'uppercase'}}>Alert Information</p>
+                    <p style={{margin:'2px 0 0',fontSize:11,color:'#64748b',fontFamily:'monospace'}}>{(selectedAlert._id||selectedAlert.id||'').toString().slice(-16)}</p>
                   </div>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <Activity className="w-4 h-4" />
-                      <span className="text-sm">Transaction</span>
-                    </div>
-                    <p className="font-semibold text-gray-900 dark:text-white">{selectedAlert.transactionId || '---'}</p>
-                  </div>
-                  <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4 col-span-2">
-                    <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mb-1">
-                      <Clock className="w-4 h-4" />
-                      <span className="text-sm">Date & Time</span>
-                    </div>
-                    <p className="font-semibold text-gray-900 dark:text-white">{formatDate(selectedAlert.timestamp)}</p>
-                  </div>
+                  <button onClick={()=>{setSelectedAlert(null);setUserResponse(null)}}
+                    style={{background:'rgba(255,255,255,0.06)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'50%',width:34,height:34,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',color:'#64748b',transition:'all 0.2s'}}
+                    onMouseOver={e=>{e.currentTarget.style.background='rgba(255,255,255,0.12)';e.currentTarget.style.color='#fff'}}
+                    onMouseOut={e=>{e.currentTarget.style.background='rgba(255,255,255,0.06)';e.currentTarget.style.color='#64748b'}}
+                  ><X size={16}/></button>
                 </div>
 
-                {/* AI Risk Analysis Chart */}
-                {selectedAlert.featureRisk && (
-                  <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-xl border border-gray-100 dark:border-gray-700">
-                    <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-4 flex items-center gap-2">
-                        <Activity className="w-4 h-4 text-indigo-500" />
-                        AI Risk Factor Breakdown
-                    </h3>
-                    <div className="h-[200px] w-full">
+                {/* Scrollable body */}
+                <div style={{flex:1,overflowY:'auto',padding:'14px 22px 0'}}>
+                  <div style={{background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.07)',borderRadius:12,padding:'12px 16px',marginBottom:10}}>
+                    <p style={{margin:'0 0 4px',fontSize:10,color:'#64748b',fontWeight:600,textTransform:'uppercase',letterSpacing:0.5}}>Message</p>
+                    <p style={{margin:0,fontSize:15,fontWeight:700,color:'#e2e8f0',lineHeight:1.4}}>{selectedAlert.message}</p>
+                  </div>
+                  <div style={{background:'rgba(255,255,255,0.04)',border:'1px solid rgba(255,255,255,0.07)',borderRadius:12,padding:'12px 16px',marginBottom:10}}>
+                    <p style={{margin:'0 0 4px',fontSize:10,color:'#64748b',fontWeight:600,textTransform:'uppercase',letterSpacing:0.5}}>Details</p>
+                    <p style={{margin:0,fontSize:13,color:'#94a3b8',lineHeight:1.5}}>{selectedAlert.details||'—'}</p>
+                  </div>
+                  <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:10}}>
+                    {[{icon:<Activity size={13} color="#818cf8"/>,label:'Transaction ID',value:selectedAlert.transactionId?selectedAlert.transactionId.toString().slice(-12):'---',mono:true},{icon:<Clock size={13} color="#818cf8"/>,label:'Date & Time',value:formatDate(selectedAlert.timestamp)}].map((r,i)=>(
+                      <div key={i} style={{background:'rgba(255,255,255,0.03)',border:'1px solid rgba(255,255,255,0.06)',borderRadius:10,padding:'10px 14px'}}>
+                        <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}>{r.icon}<span style={{fontSize:10,color:'#64748b',fontWeight:600,textTransform:'uppercase',letterSpacing:0.5}}>{r.label}</span></div>
+                        <p style={{margin:0,fontSize:12,fontWeight:700,color:'#e2e8f0',fontFamily:r.mono?'monospace':'inherit',wordBreak:'break-all'}}>{r.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {selectedAlert.featureRisk && (
+                    <div style={{background:'rgba(99,102,241,0.07)',border:'1px solid rgba(99,102,241,0.18)',borderRadius:12,padding:'16px 12px',marginBottom:10,position:'relative'}}>
+                      <p style={{margin:'0 0 10px',fontSize:11,color:'#818cf8',fontWeight:700,display:'flex',alignItems:'center',gap:6}}><Shield size={13}/> AI Risk Radar Breakdown</p>
+                      
+                      <div style={{height:220,width:'100%',display:'flex',justifyContent:'center',minWidth:0}}>
                         <ResponsiveContainer width="100%" height="100%">
-                            <BarChart 
-                                data={Object.entries(selectedAlert.featureRisk).map(([name, value]) => ({ 
-                                    name: name.charAt(0).toUpperCase() + name.slice(1), 
-                                    value 
-                                }))}
-                                layout="vertical"
-                                margin={{ left: -20, right: 20 }}
-                            >
-                                <XAxis type="number" domain={[0, 100]} hide />
-                                <YAxis 
-                                    dataKey="name" 
-                                    type="category" 
-                                    width={80} 
-                                    axisLine={false} 
-                                    tickLine={false} 
-                                    tick={{ fontSize: 10, fill: '#64748b' }}
-                                />
-                                <Tooltip 
-                                    cursor={{ fill: 'transparent' }}
-                                    content={({ active, payload }) => {
-                                        if (active && payload && payload.length) {
-                                            return (
-                                                <div className="bg-white dark:bg-gray-800 p-2 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm text-xs font-bold">
-                                                    {payload[0].value}% Risk Impact
-                                                </div>
-                                            )
-                                        }
-                                        return null
-                                    }}
-                                />
-                                <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={12}>
-                                    {Object.entries(selectedAlert.featureRisk).map((entry, index) => (
-                                        <Cell 
-                                            key={`cell-${index}`} 
-                                            fill={entry[1] > 70 ? '#f43f5e' : entry[1] > 40 ? '#f59e0b' : '#6366f1'} 
-                                        />
-                                    ))}
-                                </Bar>
-                            </BarChart>
+                          <RadarChart cx="50%" cy="50%" outerRadius="75%" data={Object.entries(selectedAlert.featureRisk).map(([name,value])=>({subject:name.charAt(0).toUpperCase()+name.slice(1),A:value,fullMark:100}))}>
+                            <PolarGrid stroke="rgba(148,163,184,0.2)" />
+                            <PolarAngleAxis dataKey="subject" tick={{fill:'#94a3b8',fontSize:10,fontWeight:600}} />
+                            <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                            <Radar
+                              name="Risk Level"
+                              dataKey="A"
+                              stroke={selectedAlert.severity === 'high' ? '#f43f5e' : '#6366f1'}
+                              fill={selectedAlert.severity === 'high' ? '#f43f5e' : '#6366f1'}
+                              fillOpacity={0.5}
+                            />
+                            <Tooltip content={({active,payload})=>active&&payload?.length?<div style={{background:'#0f172a',border:'1px solid rgba(99,102,241,0.3)',borderRadius:8,padding:'6px 12px',fontSize:12,fontWeight:700,color:'#fff',boxShadow:'0 10px 20px rgba(0,0,0,0.4)'}}>{payload[0].payload.subject}: {payload[0].value}% Risk</div>:null}/>
+                          </RadarChart>
                         </ResponsiveContainer>
-                    </div>
-                  </div>
-                )}
-
-                {/* User Verification Section */}
-                {user?.role === 'user' && selectedAlert.userId._id === user._id && !userResponse && selectedAlert.status === 'pending' && (
-                  <div className="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-xl border border-yellow-200 dark:border-yellow-800">
-                    <div className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400 mb-2">
-                      <AlertTriangle className="w-5 h-5" />
-                      <span className="font-semibold">Action Required</span>
-                    </div>
-                    <p className="text-sm text-yellow-700 dark:text-yellow-300 mb-4">
-                      Was this transaction authorized by you? Your response helps us improve fraud detection and protect your account.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Action Buttons */}
-              <div className="px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                {isAnalyst && selectedAlert.status === 'pending' && (
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => {
-                        handleStatusUpdate(selectedAlert.id, 'investigating')
-                        setSelectedAlert(null)
-                      }}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
-                    >
-                      <Activity className="w-4 h-4" />
-                      Start Investigation
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleStatusUpdate(selectedAlert.id, 'resolved')
-                        setSelectedAlert(null)
-                      }}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      Resolve
-                    </button>
-                  </div>
-                )}
-
-                {/* User Verification Actions */}
-                {user?.role === 'user' && selectedAlert.userId._id === user._id && !userResponse && selectedAlert.status === 'pending' && (
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => {
-                        setUserResponse('confirmed')
-                        handleStatusUpdate(selectedAlert._id, 'resolved', {
-                          action: 'User confirmed transaction',
-                          notes: 'Verified via alerts page by user'
-                        })
-                      }}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
-                    >
-                      <ThumbsUp className="w-4 h-4" />
-                      Yes, it was me
-                    </button>
-                    <button
-                      onClick={() => {
-                        setUserResponse('fraud')
-                        handleStatusUpdate(selectedAlert._id, 'investigating', {
-                          action: 'User reported fraud',
-                          notes: 'Reported via alerts page by user'
-                        })
-                      }}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors font-medium"
-                    >
-                      <ThumbsDown className="w-4 h-4" />
-                      No, report fraud
-                    </button>
-                  </div>
-                )}
-
-                {/* Response Confirmation */}
-                {userResponse && (
-                  <div className="p-4 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
-                    {userResponse === 'confirmed' ? (
-                      <div className="flex items-center gap-3">
-                        <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
-                        <div>
-                          <p className="font-semibold text-green-700 dark:text-green-300">Thank you!</p>
-                          <p className="text-sm text-green-600 dark:text-green-400">Your confirmation helps us improve security.</p>
-                        </div>
                       </div>
-                    ) : (
-                      <div className="flex items-center gap-3">
-                        <Shield className="w-5 h-5 text-red-600 dark:text-red-400" />
-                        <div>
-                          <p className="font-semibold text-red-700 dark:text-red-300">Fraud reported</p>
-                          <p className="text-sm text-red-600 dark:text-red-400">We're investigating this transaction.</p>
-                        </div>
+                      
+                      {/* Contextual Insights */}
+                      <div style={{marginTop:12,paddingTop:12,borderTop:'1px solid rgba(255,255,255,0.05)',display:'flex',flexDirection:'column',gap:8}}>
+                        {Object.entries(selectedAlert.featureRisk || {}).filter(([_,v])=>v > 65).map(([k,v],i)=>(
+                           <div key={i} style={{display:'flex',alignItems:'start',gap:8,background:'rgba(244,63,94,0.1)',padding:'8px 10px',borderRadius:8,borderLeft:'3px solid #f43f5e'}}>
+                             <AlertTriangle size={14} color="#f43f5e" style={{marginTop:2}}/>
+                             <div>
+                               <p style={{margin:0,fontSize:11,fontWeight:800,color:'#fca5a5',textTransform:'uppercase'}}>{k} Anomaly</p>
+                               <p style={{margin:0,fontSize:11,color:'#94a3b8'}}>Highly suspicious {k} pattern detected ({v}% variation from baseline).</p>
+                             </div>
+                           </div>
+                        ))}
                       </div>
+                    </div>
+                  )}
+
+                  {user?.role==='user'&&selectedAlert.userId._id===user._id&&!userResponse&&selectedAlert.status==='pending'&&(
+                    <div style={{background:'rgba(245,158,11,0.1)',border:'1px solid rgba(245,158,11,0.3)',borderRadius:12,padding:'12px 16px',marginBottom:10}}>
+                      <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}><AlertTriangle size={15} color="#f59e0b"/><span style={{fontSize:13,fontWeight:700,color:'#fbbf24'}}>Action Required</span></div>
+                      <p style={{margin:0,fontSize:12,color:'#fcd34d',lineHeight:1.5}}>Was this transaction authorized by you? Your response helps us improve fraud detection and protect your account.</p>
+                    </div>
+                  )}
+
+                  {userResponse&&(
+                    <div style={{background:userResponse==='confirmed'?'rgba(16,185,129,0.1)':'rgba(239,68,68,0.1)',border:`1px solid ${userResponse==='confirmed'?'rgba(16,185,129,0.3)':'rgba(239,68,68,0.3)'}`,borderRadius:12,padding:'12px 16px',marginBottom:10}}>
+                      <div style={{display:'flex',alignItems:'center',gap:8}}>
+                        {userResponse==='confirmed'?<><CheckCircle size={18} color="#34d399"/><div><p style={{margin:0,fontSize:13,fontWeight:700,color:'#34d399'}}>Thank you!</p><p style={{margin:0,fontSize:11,color:'#6ee7b7'}}>Your confirmation helps us improve security.</p></div></>:<><Shield size={18} color="#f87171"/><div><p style={{margin:0,fontSize:13,fontWeight:700,color:'#f87171'}}>Fraud reported</p><p style={{margin:0,fontSize:11,color:'#fca5a5'}}>We're investigating this transaction.</p></div></>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div style={{padding:'12px 22px',borderTop:'1px solid rgba(255,255,255,0.05)',display:'flex',gap:10}}>
+                  {isAnalyst&&selectedAlert.status==='pending'&&(<>
+                    <button onClick={()=>{handleStatusUpdate(selectedAlert.id,'investigating');setSelectedAlert(null)}}
+                      style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:7,padding:'10px',borderRadius:12,border:'1px solid rgba(59,130,246,0.35)',background:'rgba(59,130,246,0.1)',color:'#60a5fa',fontSize:13,fontWeight:700,cursor:'pointer',transition:'all 0.2s'}}
+                      onMouseOver={e=>e.currentTarget.style.background='rgba(59,130,246,0.2)'} onMouseOut={e=>e.currentTarget.style.background='rgba(59,130,246,0.1)'}
+                    ><Activity size={15}/> Investigate</button>
+                    <button onClick={()=>{handleStatusUpdate(selectedAlert.id,'resolved');setSelectedAlert(null)}}
+                      style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:7,padding:'10px',borderRadius:12,border:'1px solid rgba(16,185,129,0.35)',background:'rgba(16,185,129,0.1)',color:'#34d399',fontSize:13,fontWeight:700,cursor:'pointer',transition:'all 0.2s'}}
+                      onMouseOver={e=>e.currentTarget.style.background='rgba(16,185,129,0.2)'} onMouseOut={e=>e.currentTarget.style.background='rgba(16,185,129,0.1)'}
+                    ><CheckCircle size={15}/> Resolve</button>
+                    {user?.role === 'admin' && selectedAlert.transactionId && selectedAlert.status !== 'resolved' && (
+                      <button onClick={() => {handleReverse(selectedAlert); setSelectedAlert(null)}}
+                        style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:7,padding:'10px',borderRadius:12,border:'1px solid rgba(239,68,68,0.35)',background:'rgba(239,68,68,0.1)',color:'#f87171',fontSize:13,fontWeight:700,cursor:'pointer',transition:'all 0.2s'}}
+                        onMouseOver={e=>e.currentTarget.style.background='rgba(239,68,68,0.2)'} onMouseOut={e=>e.currentTarget.style.background='rgba(239,68,68,0.1)'}
+                      ><RefreshCw size={15}/> Reverse & Freeze</button>
                     )}
-                  </div>
-                )}
+                  </>)}
+                  {user?.role==='user'&&selectedAlert.userId._id===user._id&&!userResponse&&selectedAlert.status==='pending'&&(<>
+                    <button onClick={()=>{setUserResponse('confirmed');handleStatusUpdate(selectedAlert._id,'dismissed',{action:'User confirmed transaction',notes:'Verified via alerts page by user'})}}
+                      style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:7,padding:'10px',borderRadius:12,border:'1px solid rgba(16,185,129,0.35)',background:'rgba(16,185,129,0.1)',color:'#34d399',fontSize:13,fontWeight:700,cursor:'pointer',transition:'all 0.2s'}}
+                      onMouseOver={e=>e.currentTarget.style.background='rgba(16,185,129,0.2)'} onMouseOut={e=>e.currentTarget.style.background='rgba(16,185,129,0.1)'}
+                    ><ThumbsUp size={15}/> Yes, it was me</button>
+                    <button onClick={()=>{setUserResponse('fraud');handleStatusUpdate(selectedAlert._id,'investigating',{action:'User reported fraud',notes:'Reported via alerts page by user'})}}
+                      style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',gap:7,padding:'10px',borderRadius:12,border:'1px solid rgba(239,68,68,0.35)',background:'rgba(239,68,68,0.1)',color:'#f87171',fontSize:13,fontWeight:700,cursor:'pointer',transition:'all 0.2s'}}
+                      onMouseOver={e=>e.currentTarget.style.background='rgba(239,68,68,0.2)'} onMouseOut={e=>e.currentTarget.style.background='rgba(239,68,68,0.1)'}
+                    ><ThumbsDown size={15}/> No, report fraud</button>
+                  </>)}
+                </div>
               </div>
             </div>
           </div>

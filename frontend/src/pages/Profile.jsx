@@ -17,12 +17,18 @@ import {
   MapPin,
   CreditCard,
   Settings,
-  UserCheck
+  UserCheck,
+  IndianRupee,
+  Briefcase,
+  Building2,
+  TrendingUp,
+  Wallet,
+  Globe
 } from 'lucide-react'
 import LoadingSpinner from '../components/LoadingSpinner'
 
 const Profile = () => {
-  const { user, updateProfile, setTransactionPin } = useAuth()
+  const { user, updateProfile, updateBankDetails, setTransactionPin } = useAuth()
   const { darkMode, toggleTheme } = useTheme()
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
@@ -60,6 +66,12 @@ const Profile = () => {
     weeklyReport: false
   })
 
+  const [limitsData, setLimitsData] = useState({
+    dailyTransferLimit: user?.accountLimits?.dailyTransferLimit || 1500000,
+    dailyWithdrawalLimit: user?.accountLimits?.dailyWithdrawalLimit || 1500000,
+    password: ''
+  })
+
   const handleProfileUpdate = async (e) => {
     e.preventDefault()
     setLoading(true)
@@ -88,6 +100,28 @@ const Profile = () => {
       setPinData({ pin: '', password: '' })
     } catch (error) {
       setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to set PIN' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleLimitsUpdate = async (e) => {
+    e.preventDefault()
+    setLoading(true)
+    setMessage({ type: '', text: '' })
+
+    try {
+      const result = await updateBankDetails({
+        accountLimits: {
+          dailyTransferLimit: Number(limitsData.dailyTransferLimit),
+          dailyWithdrawalLimit: Number(limitsData.dailyWithdrawalLimit)
+        },
+        currentPassword: limitsData.password
+      })
+      setMessage({ type: 'success', text: result.message || 'Transaction limits updated!' })
+      setLimitsData({ ...limitsData, password: '' })
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.error || 'Failed to update limits' })
     } finally {
       setLoading(false)
     }
@@ -286,6 +320,70 @@ const Profile = () => {
                     </div>
                   </form>
 
+                  {/* ── Financial Profile Card ── */}
+                  <div className="pt-8 border-t border-slate-100 dark:border-slate-800">
+                    <h2 className="text-lg font-bold mb-5 flex items-center gap-2 text-slate-900 dark:text-white">
+                      <IndianRupee className="w-5 h-5 text-emerald-500" />
+                      Financial Profile
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+                      {/* Annual Income */}
+                      <div className="p-4 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-900/20 dark:to-teal-900/10 border border-emerald-100 dark:border-emerald-900/30 rounded-xl">
+                        <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mb-1">Annual Income</p>
+                        <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300">
+                          {user?.income
+                            ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(user.income)
+                            : '—'}
+                        </p>
+                      </div>
+
+                      {/* Spending Profile */}
+                      <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/10 border border-blue-100 dark:border-blue-900/30 rounded-xl">
+                        <p className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">Spending Profile</p>
+                        <div className="flex items-center gap-2">
+                          <TrendingUp className="w-5 h-5 text-blue-500" />
+                          <p className="text-xl font-black text-blue-700 dark:text-blue-300 capitalize">
+                            {user?.spendingProfile || '—'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Occupation */}
+                      <div className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
+                        <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm shrink-0">
+                          <Briefcase className="w-5 h-5 text-slate-400" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase">Occupation</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-200">{user?.occupation || 'Not Provided'}</p>
+                        </div>
+                      </div>
+
+                      {/* Employer */}
+                      <div className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
+                        <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm shrink-0">
+                          <Building2 className="w-5 h-5 text-slate-400" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase">Employer / Organization</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-200">{user?.employerName || 'Not Provided'}</p>
+                        </div>
+                      </div>
+
+                      {/* Source of Funds */}
+                      <div className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl sm:col-span-2">
+                        <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm shrink-0">
+                          <Wallet className="w-5 h-5 text-slate-400" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase">Primary Source of Funds</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-200">{user?.sourceOfFunds || 'Not Provided'}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="pt-8 border-t border-slate-100 dark:border-slate-800">
                     <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
                       <Shield className="w-5 h-5 text-emerald-500" />
@@ -317,39 +415,24 @@ const Profile = () => {
                     <User className="w-5 h-5 text-primary" />
                     Personal Details
                   </h2>
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
-                      <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm">
-                        <Phone className="w-5 h-5 text-slate-400" />
+                  <div className="space-y-3">
+                    {[
+                      { icon: <Phone className="w-5 h-5 text-slate-400" />, label: 'Mobile Number', value: user?.profile?.phone },
+                      { icon: <Calendar className="w-5 h-5 text-slate-400" />, label: 'Date of Birth', value: user?.profile?.dateOfBirth ? new Date(user.profile.dateOfBirth).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' }) : null },
+                      { icon: <User className="w-5 h-5 text-slate-400" />, label: 'Gender', value: user?.profile?.gender },
+                      { icon: <MapPin className="w-5 h-5 text-slate-400" />, label: 'Address', value: user?.profile?.address },
+                      { icon: <Globe className="w-5 h-5 text-slate-400" />, label: 'City / Country', value: [user?.profile?.city, user?.profile?.country].filter(Boolean).join(', ') },
+                    ].map(({ icon, label, value }) => (
+                      <div key={label} className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
+                        <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm shrink-0">
+                          {icon}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold text-slate-400 uppercase">{label}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-200 truncate">{value || 'Not Provided'}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase">Mobile Number</p>
-                        <p className="font-bold text-slate-700 dark:text-slate-200">{user?.profile?.phone || 'Not Provided'}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
-                      <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm">
-                        <Calendar className="w-5 h-5 text-slate-400" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase">Date of Birth</p>
-                        <p className="font-bold text-slate-700 dark:text-slate-200">
-                          {user?.profile?.dateOfBirth ? new Date(user.profile.dateOfBirth).toLocaleDateString() : 'Not Provided'}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-4 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl">
-                      <div className="w-10 h-10 bg-white dark:bg-slate-900 rounded-lg flex items-center justify-center shadow-sm">
-                        <MapPin className="w-5 h-5 text-slate-400" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase">Address Line</p>
-                        <p className="font-bold text-slate-700 dark:text-slate-200 leading-tight">
-                          {user?.profile?.address || 'Not Provided'}
-                        </p>
-                        <p className="text-sm text-slate-500">{user?.profile?.city}, {user?.profile?.country}</p>
-                      </div>
-                    </div>
+                    ))}
                   </div>
                 </div>
 
@@ -357,9 +440,10 @@ const Profile = () => {
                 <div className="card-premium">
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-6 flex items-center gap-2">
                     <CreditCard className="w-5 h-5 text-primary" />
-                    Regulatory Identity
+                    Regulatory & Bank Identity
                   </h2>
-                  <div className="space-y-4">
+                  <div className="space-y-3">
+                    {/* KYC Status */}
                     <div className="flex items-center justify-between p-4 bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-100 dark:border-emerald-900/30 rounded-xl">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-emerald-500 rounded-lg flex items-center justify-center text-white">
@@ -370,22 +454,38 @@ const Profile = () => {
                           <p className="text-xs text-emerald-600 dark:text-emerald-500">Identity Fully Verified</p>
                         </div>
                       </div>
-                      <span className="text-[10px] px-2 py-0.5 bg-white dark:bg-slate-900 text-emerald-600 rounded-full font-bold shadow-sm border border-emerald-100 dark:border-emerald-800">DEMO VERIFIED</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-white dark:bg-slate-900 text-emerald-600 rounded-full font-bold shadow-sm border border-emerald-100 dark:border-emerald-800">VERIFIED</span>
                     </div>
 
+                    {/* KYC Document Details */}
                     <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs font-bold text-slate-400 uppercase">PAN Card</span>
-                        <span className="font-mono font-bold tracking-widest text-slate-700 dark:text-slate-200">
-                          {user?.kycDetails?.panNumber || '••••••••••'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs font-bold text-slate-400 uppercase">Aadhar ID</span>
-                        <span className="font-mono font-bold tracking-widest text-slate-700 dark:text-slate-200">
-                          XXXX XXXX {user?.kycDetails?.aadharNumber?.slice(-4) || 'XXXX'}
-                        </span>
-                      </div>
+                      {[
+                        { label: 'PAN Card', value: user?.kycDetails?.panNumber ? `${user.kycDetails.panNumber.slice(0,5)}*****` : '••••••••••' },
+                        { label: 'Aadhar ID', value: `XXXX XXXX ${user?.kycDetails?.aadharNumber?.slice(-4) || 'XXXX'}` },
+                        { label: 'Passport No.', value: user?.kycDetails?.passportNumber ? `${user.kycDetails.passportNumber.slice(0,3)}*****` : 'Not Provided' },
+                      ].map(({ label, value }) => (
+                        <div key={label} className="flex justify-between items-center">
+                          <span className="text-xs font-bold text-slate-400 uppercase">{label}</span>
+                          <span className="font-mono font-bold tracking-widest text-slate-700 dark:text-slate-200 text-sm">{value}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Bank Details */}
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-3">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">Bank Account</p>
+                      {[
+                        { label: 'Bank Name', value: user?.bankDetails?.bankName },
+                        { label: 'Account Type', value: user?.bankDetails?.accountType },
+                        { label: 'Account No.', value: user?.bankDetails?.accountNumber ? `${user.bankDetails.accountNumber.slice(0,4)} **** ${user.bankDetails.accountNumber.slice(-4)}` : null },
+                        { label: 'IFSC Code', value: user?.bankDetails?.ifscCode },
+                        { label: 'Branch', value: user?.bankDetails?.branchName },
+                      ].map(({ label, value }) => (
+                        <div key={label} className="flex justify-between items-center">
+                          <span className="text-xs font-bold text-slate-400 uppercase">{label}</span>
+                          <span className="font-mono font-bold text-slate-700 dark:text-slate-200 text-sm capitalize">{value || '—'}</span>
+                        </div>
+                      ))}
                     </div>
 
                     <div className="p-4 bg-primary/5 rounded-xl border border-primary/10">
@@ -489,6 +589,95 @@ const Profile = () => {
                         </li>
                       ))}
                     </ul>
+                  </div>
+                </div>
+              </div>
+
+              {/* Transaction Limits Section */}
+              <div className="card-premium">
+                <div className="flex flex-col md:flex-row gap-8">
+                  <div className="flex-1">
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-2">
+                      <TrendingUp className="w-5 h-5 text-primary" />
+                      Transaction Limits Control
+                    </h2>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+                      Fix your daily spending limits. High limits provide flexibility, while lower limits add a layer of protection against unauthorized large transfers.
+                    </p>
+
+                    <form onSubmit={handleLimitsUpdate} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">Daily Transfer Limit</label>
+                          <div className="relative">
+                            <IndianRupee className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500" />
+                            <input
+                              type="number"
+                              value={limitsData.dailyTransferLimit}
+                              onChange={(e) => setLimitsData({ ...limitsData, dailyTransferLimit: e.target.value })}
+                              className="input-standard input-icon-left font-bold"
+                              placeholder="1,500,000"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">Daily Withdrawal Limit</label>
+                          <div className="relative">
+                            <Wallet className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500" />
+                            <input
+                              type="number"
+                              value={limitsData.dailyWithdrawalLimit}
+                              onChange={(e) => setLimitsData({ ...limitsData, dailyWithdrawalLimit: e.target.value })}
+                              className="input-standard input-icon-left font-bold"
+                              placeholder="1,500,000"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-100 dark:border-slate-800">
+                        <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-2">
+                          <Lock className="w-3.5 h-3.5" /> Authorize Changes
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={limitsData.password}
+                          onChange={(e) => setLimitsData({ ...limitsData, password: e.target.value })}
+                          className="input-standard bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
+                          placeholder="Confirm with account password"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading || !limitsData.password}
+                        className="btn-primary px-8 flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {loading ? <LoadingSpinner size="sm" /> : <><Save className="w-4 h-4" /> Save New Limits</>}
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="md:w-64 bg-slate-50 dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">Current Usage</h3>
+                    <div className="space-y-4">
+                      <div>
+                         <div className="flex justify-between text-[10px] font-bold mb-1">
+                            <span className="text-slate-400 uppercase">Transfer</span>
+                            <span className="text-primary">{Math.round((user?.accountLimits?.currentDailyUsage / user?.accountLimits?.dailyTransferLimit) * 100) || 0}%</span>
+                         </div>
+                         <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                            <div 
+                               className="h-full bg-primary transition-all duration-1000" 
+                               style={{ width: `${Math.min(100, (user?.accountLimits?.currentDailyUsage / user?.accountLimits?.dailyTransferLimit) * 100) || 0}%` }}
+                            ></div>
+                         </div>
+                      </div>
+                      <p className="text-[10px] text-slate-400 italic">
+                        Limits reset daily at 00:00 UTC. Standard platform caps apply to all tiers.
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

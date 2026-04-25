@@ -42,7 +42,8 @@ router.post('/register', async (req, res) => {
       phone, address, city, country, dob, gender,
       panNumber, aadharNumber, idPhoto,
       income, spendingProfile, initialBalance,
-      occupation, employerName, sourceOfFunds
+      occupation, employerName, sourceOfFunds,
+      accountType
     } = req.body;
 
     // Validation
@@ -106,7 +107,7 @@ router.post('/register', async (req, res) => {
       email,
       password,
       role: 'user',
-      status: 'pending_activation',
+      status: kycRiskScore < 40 ? 'active' : 'pending_activation',
       income: income || 0,
       spendingProfile: spendingProfile || 'medium',
       initialBalance: initialBalance || 0,
@@ -127,11 +128,12 @@ router.post('/register', async (req, res) => {
         panNumber: panNumber ? panNumber.toUpperCase() : undefined,
         aadharNumber,
         idPhoto,
-        idVerificationStatus: 'pending',
-        kycVerificationDate: null
+        idVerificationStatus: kycRiskScore < 40 ? 'verified' : 'pending',
+        kycVerificationDate: kycRiskScore < 40 ? new Date() : null
       },
       bankDetails: {
         accountNumber: `ACC${Math.floor(1000000000 + Math.random() * 9000000000)}`,
+        accountType: accountType || 'savings',
         balance: initialBalance || 0,
         cvv: encrypt(Math.floor(100 + Math.random() * 900).toString()),
         expiryDate: `${(new Date().getMonth() + 1).toString().padStart(2, '0')}/${(new Date().getFullYear() + 10).toString().slice(-2)}`,
@@ -363,7 +365,17 @@ router.put('/bank-details', auth, async (req, res) => {
     }
 
     if (accountLimits) {
-      user.accountLimits = { ...user.accountLimits, ...accountLimits };
+      if (!user.accountLimits) user.accountLimits = {};
+      
+      if (accountLimits.dailyWithdrawalLimit !== undefined) {
+        user.accountLimits.dailyWithdrawalLimit = Number(accountLimits.dailyWithdrawalLimit);
+      }
+      if (accountLimits.dailyTransferLimit !== undefined) {
+        user.accountLimits.dailyTransferLimit = Number(accountLimits.dailyTransferLimit);
+      }
+      if (accountLimits.monthlyLimit !== undefined) {
+        user.accountLimits.monthlyLimit = Number(accountLimits.monthlyLimit);
+      }
     }
 
     await user.save();
